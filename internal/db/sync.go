@@ -50,13 +50,20 @@ func (s *Store) SetSetting(key, value string) error {
 	return nil
 }
 
-// ExportEncryptedSnapshot creates an AES-256-GCM encrypted SQLite snapshot in memory.
+// ExportEncryptedSnapshot creates an AES-256-GCM encrypted SQLite snapshot in memory
+// for Cloud Sync, excluding confidential patient_documents (PDFs/scans stay local-only).
 func (s *Store) ExportEncryptedSnapshot(key []byte) ([]byte, error) {
 	snap := filepath.Join(os.TempDir(), fmt.Sprintf("monk_sync_exp_%d.db", time.Now().UnixNano()))
 	defer os.Remove(snap)
 
 	if _, err := s.sql.Exec(`VACUUM INTO ?`, snap); err != nil {
 		return nil, err
+	}
+	// Strip confidential patient_documents from the Cloud Sync snapshot while keeping local DB intact.
+	if tmpDB, err := sql.Open("sqlite", snap); err == nil {
+		_, _ = tmpDB.Exec(`DELETE FROM patient_documents`)
+		_, _ = tmpDB.Exec(`VACUUM`)
+		_ = tmpDB.Close()
 	}
 	plain, err := os.ReadFile(snap)
 	if err != nil {

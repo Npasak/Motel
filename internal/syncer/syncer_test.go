@@ -87,12 +87,23 @@ func TestEncryptedCloudSyncBetweenTwoStores(t *testing.T) {
 		t.Fatalf("configure B: %v", err)
 	}
 
-	// Machine A creates a stay.
+	// Machine A creates a stay and a confidential document; only the stay should sync to B.
 	if _, err := storeA.CreateStay(
 		db.Patient{HN: "SYNC01", TitlePrefix: "พระ", FullName: "ซิงค์ ทดสอบ", Phone: "0899999999"},
 		db.Stay{CheckinDate: "2026-12-22", PatientType: "พระภิกษุ (OPD รอนัด)", StayReason: "รอตรวจตามนัด", CreatedBy: "staffA"},
 	); err != nil {
 		t.Fatalf("CreateStay A: %v", err)
+	}
+	if _, err := storeA.InsertPatientDocument(db.PatientDocument{
+		HN:         "SYNC01",
+		DocType:    "ใบสุทธิ",
+		FileName:   "secret.pdf",
+		MimeType:   "application/pdf",
+		FileSize:   9,
+		EncData:    []byte("secretpdf"),
+		UploadedBy: "staffA",
+	}); err != nil {
+		t.Fatalf("InsertPatientDocument A: %v", err)
 	}
 	syncA.MarkDirty()
 
@@ -104,10 +115,16 @@ func TestEncryptedCloudSyncBetweenTwoStores(t *testing.T) {
 		t.Fatal("expected deviceID to be recorded on relay")
 	}
 
-	// Machine B syncs and should receive SYNC01.
+	// Machine B syncs and should receive SYNC01 stay, but NOT confidential PDF documents.
 	sumB, err := syncB.SyncNow(context.Background())
 	if err != nil || sumB.Merged.StaysMerged != 1 {
 		t.Fatalf("syncB.SyncNow failed: sum=%+v err=%v", sumB, err)
+	}
+	if docsB, _ := storeB.ListPatientDocuments("SYNC01"); len(docsB) != 0 {
+		t.Fatalf("expected confidential patient_documents to stay local-only, got %d on storeB", len(docsB))
+	}
+	if docsA, _ := storeA.ListPatientDocuments("SYNC01"); len(docsA) != 1 {
+		t.Fatalf("expected storeA local document to remain intact, got %d", len(docsA))
 	}
 	staysB, err := storeB.ListStays(db.StayFilter{Status: "ACTIVE", Query: "SYNC01"})
 	if err != nil || len(staysB) != 1 || staysB[0].FullName != "ซิงค์ ทดสอบ" {
