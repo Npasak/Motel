@@ -1662,6 +1662,7 @@
           <td>
             <div class="action-group">
               <button type="button" class="btn btn-secondary btn-xs" onclick="window.__viewVaultDoc(${d.id}, '${esc(d.file_name)}', '${esc(d.mime_type)}')">เปิดดู</button>
+              <button type="button" class="btn btn-primary btn-xs" onclick="window.__printVaultDoc(${d.id}, '${esc(d.file_name)}', '${esc(d.mime_type)}')">พิมพ์</button>
               <button type="button" class="btn btn-danger btn-xs" onclick="window.__delVaultDoc(${d.id}, '${esc(d.file_name)}')">ลบ</button>
             </div>
           </td>
@@ -1724,6 +1725,54 @@
     }
   });
 
+  function printBlobDocument(blobUrl, mimeType) {
+    if (mimeType === "application/pdf") {
+      const pdfFrame = document.querySelector("#docPreviewBody iframe");
+      if (pdfFrame && pdfFrame.contentWindow) {
+        pdfFrame.contentWindow.focus();
+        pdfFrame.contentWindow.print();
+        return;
+      }
+    }
+    const hiddenFrame = document.createElement("iframe");
+    hiddenFrame.style.position = "fixed";
+    hiddenFrame.style.width = "0";
+    hiddenFrame.style.height = "0";
+    hiddenFrame.style.border = "0";
+    document.body.appendChild(hiddenFrame);
+
+    if (mimeType === "application/pdf") {
+      hiddenFrame.onload = () => {
+        hiddenFrame.contentWindow.focus();
+        hiddenFrame.contentWindow.print();
+        setTimeout(() => hiddenFrame.remove(), 3000);
+      };
+      hiddenFrame.src = blobUrl;
+    } else {
+      const doc = hiddenFrame.contentWindow.document;
+      doc.open();
+      doc.write(`<!DOCTYPE html><html><head><style>@page{margin:10mm;}body{margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;}img{max-width:100%;max-height:95vh;object-fit:contain;}</style></head><body><img src="${blobUrl}" onload="window.focus();window.print();"></body></html>`);
+      doc.close();
+      setTimeout(() => hiddenFrame.remove(), 4000);
+    }
+  }
+
+  window.__printVaultDoc = async (docId, fileName, mimeType) => {
+    const res = await fetch("/api/vault/docs/view", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ doc_id: docId }),
+    });
+    if (!res.ok) {
+      showToast("ไม่สามารถพิมพ์เอกสารได้");
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    printBlobDocument(url, mimeType);
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
+
   window.__viewVaultDoc = async (docId, fileName, mimeType) => {
     const res = await fetch("/api/vault/docs/view", {
       method: "POST",
@@ -1746,6 +1795,9 @@
       body.innerHTML = `<img src="${currentPreviewBlobUrl}" style="max-width:100%;max-height:100%;object-fit:contain;" alt="">`;
     }
 
+    document.getElementById("btnDocPrint").onclick = () => {
+      printBlobDocument(currentPreviewBlobUrl, mimeType);
+    };
     document.getElementById("btnDocDownload").onclick = () => {
       const a = document.createElement("a");
       a.href = currentPreviewBlobUrl;
