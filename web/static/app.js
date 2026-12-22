@@ -2168,14 +2168,14 @@
       }
       tbody.innerHTML = stays.map((st) => `
         <tr>
-          <td><strong>${escapeHtml(st.hn)}</strong></td>
-          <td>${escapeHtml(st.display_name || ((st.title_prefix || "") + " " + (st.full_name || "")).trim())}</td>
-          <td>${escapeHtml(st.checkin_date_thai || "-")} → ${escapeHtml(st.planned_checkout_date_thai || "-")}</td>
-          <td>${escapeHtml(st.deleted_by || "-")} <span class="muted">(${escapeHtml(st.deleted_at || "-")})</span></td>
+          <td><strong>${esc(st.hn)}</strong></td>
+          <td>${esc(st.display_name || ((st.title_prefix || "") + " " + (st.full_name || "")).trim())}</td>
+          <td>${esc(st.checkin_date_thai || "-")} → ${esc(st.planned_checkout_date_thai || "-")}</td>
+          <td>${esc(st.deleted_by || "-")} <span class="muted">(${esc(st.deleted_at || "-")})</span></td>
           <td style="white-space:nowrap;">
             <button type="button" class="btn btn-secondary btn-xs btn-restore-stay" data-id="${st.id}">กู้คืน</button>
-            <button type="button" class="btn btn-danger btn-xs btn-purge-stay" data-id="${st.id}" data-hn="${escapeHtml(st.hn)}">ลบถาวร</button>
-            <button type="button" class="btn btn-danger btn-xs btn-wipe-hn" data-id="${st.id}" data-hn="${escapeHtml(st.hn)}" title="ลบประวัตินี้ + ข้อมูลผู้ป่วย + เอกสารลับของ HN นี้ทั้งหมดถาวร">ล้างข้อมูล HN นี้ทั้งหมด</button>
+            <button type="button" class="btn btn-danger btn-xs btn-purge-stay" data-id="${st.id}" data-hn="${esc(st.hn)}">ลบถาวร</button>
+            <button type="button" class="btn btn-danger btn-xs btn-wipe-hn" data-id="${st.id}" data-hn="${esc(st.hn)}" title="ลบประวัตินี้ + ข้อมูลผู้ป่วย + เอกสารลับของ HN นี้ทั้งหมดถาวร">ล้างข้อมูล HN นี้ทั้งหมด</button>
           </td>
         </tr>
       `).join("");
@@ -2304,7 +2304,7 @@
       if (urls.length === 0) {
         lanEl.textContent = "ไม่พบ IPv4 เครือข่าย LAN";
       } else {
-        lanEl.innerHTML = urls.map((u) => `<code style="margin-right:10px;">${escapeHtml(u)}</code>`).join("");
+        lanEl.innerHTML = urls.map((u) => `<code style="margin-right:10px;">${esc(u)}</code>`).join("");
       }
     }
 
