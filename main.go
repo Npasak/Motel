@@ -21,10 +21,11 @@ import (
 	"motel/internal/db"
 	"motel/internal/handler"
 	"motel/internal/his"
+	"motel/internal/singleinstance"
 )
 
-// AppVersion is injected at build time via -ldflags "-X main.AppVersion=v1.0.6".
-var AppVersion = "v1.0.6"
+// AppVersion is injected at build time via -ldflags "-X main.AppVersion=v1.0.7".
+var AppVersion = "v1.0.7"
 
 //go:embed web/*
 var embeddedWeb embed.FS
@@ -59,6 +60,25 @@ func main() {
 
 	localURL := fmt.Sprintf("http://localhost:%s", cfg.Port)
 	addr := ":" + cfg.Port
+	activeURLFile := filepath.Join(os.TempDir(), "monk-stay-active.url")
+
+	releaseLock, alreadyRunning, lockErr := singleinstance.Acquire("Local\\MotelMonkStaySingleInstanceMutex")
+	if lockErr == nil && alreadyRunning {
+		targetURL := localURL
+		if raw, rErr := os.ReadFile(activeURLFile); rErr == nil {
+			if u := string(bytesTrimSpace(raw)); u != "" {
+				targetURL = u
+			}
+		}
+		if !*noWindow && isServerAlive(targetURL+"/login") {
+			log.Printf("พบ monk-stay.exe ทำงานอยู่แล้วที่ %s กำลังเปิดหน้าต่างแอป...", targetURL)
+			openDesktopWindow(targetURL)
+		}
+		return
+	}
+	if releaseLock != nil {
+		defer releaseLock()
+	}
 
 	// If another instance is already listening on this port, open the window to it and exit.
 	ln, err := net.Listen("tcp", addr)
@@ -70,6 +90,8 @@ func main() {
 		}
 		log.Fatalf("ไม่สามารถเปิดพอร์ต %s: %v", cfg.Port, err)
 	}
+	_ = os.WriteFile(activeURLFile, []byte(localURL), 0644)
+	defer os.Remove(activeURLFile)
 
 	store, err := db.OpenEncrypted(cfg.DBPath, dbKey)
 	if err != nil {
@@ -218,4 +240,16 @@ func localLANIPs() []string {
 		}
 	}
 	return ips
+}
+
+func bytesTrimSpace(b []byte) []byte {
+	start := 0
+	for start < len(b) && (b[start] == ' ' || b[start] == '\t' || b[start] == '\r' || b[start] == '\n') {
+		start++
+	}
+	end := len(b)
+	for end > start && (b[end-1] == ' ' || b[end-1] == '\t' || b[end-1] == '\r' || b[end-1] == '\n') {
+		end--
+	}
+	return b[start:end]
 }

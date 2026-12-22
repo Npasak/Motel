@@ -252,6 +252,8 @@ func DownloadAndStage(ctx context.Context, assetURL, exePath string, backupFn fu
 	script := fmt.Sprintf(`@echo off
 setlocal
 ping -n 3 127.0.0.1 >nul
+taskkill /F /IM monk-stay.exe >nul 2>&1
+ping -n 2 127.0.0.1 >nul
 set /a tries=0
 :waitloop
 set /a tries+=1
