@@ -1701,21 +1701,23 @@
   document.getElementById("formUploadDoc")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!currentVaultPatient) return;
-    const file = document.getElementById("docFileInput").files?.[0];
-    if (!file) return;
+    const files = document.getElementById("docFileInput").files;
+    if (!files || files.length === 0) return;
     const hint = document.getElementById("pvUploadMsg");
-    hint.textContent = "กำลังเข้ารหัสและบันทึก...";
+    hint.textContent = `กำลังเข้ารหัสและบันทึก ${files.length} ไฟล์...`;
     hint.className = "hint";
 
     const fd = new FormData();
     fd.set("hn", currentVaultPatient.hn);
     fd.set("doc_type", document.getElementById("docTypeSelect").value);
     fd.set("note", document.getElementById("docNoteInput").value.trim());
-    fd.set("file", file);
+    for (const file of files) {
+      fd.append("file", file);
+    }
 
     try {
-      await apiFetch("/api/vault/docs/upload", { method: "POST", body: fd });
-      hint.textContent = "✓ เข้ารหัสและบันทึกเอกสารสำเร็จ";
+      const res = await apiFetch("/api/vault/docs/upload", { method: "POST", body: fd });
+      hint.textContent = `✓ เข้ารหัสและบันทึก ${res.uploaded || files.length} ไฟล์สำเร็จ`;
       hint.className = "hint ok";
       document.getElementById("formUploadDoc").reset();
       await Promise.all([refreshPatientDocs(currentVaultPatient.hn), loadVaultPatients(false)]);

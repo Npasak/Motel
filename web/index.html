@@ -448,7 +448,7 @@
         <div id="pvProfileCard" class="his-lookup-box" style="display:flex; gap:14px; align-items:center; flex-wrap:wrap;"></div>
 
         <form id="formUploadDoc" class="addr-box">
-          <div class="addr-head">แนบเอกสารลับใหม่ (PDF, JPG, PNG)</div>
+          <div class="addr-head">แนบเอกสารลับ (เลือกได้หลายไฟล์พร้อมกัน: PDF, JPG, PNG)</div>
           <div class="form-grid" style="margin-bottom:8px;">
             <label class="field">
               <span>ประเภทเอกสาร</span>
@@ -466,7 +466,7 @@
             </label>
           </div>
           <div class="inline-form">
-            <input type="file" id="docFileInput" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required>
+            <input type="file" id="docFileInput" multiple accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required>
             <button type="submit" class="btn btn-primary btn-xs">+ อัปโหลดเอกสารลับ</button>
           </div>
           <div id="pvUploadMsg" class="hint" style="margin-top:6px;"></div>

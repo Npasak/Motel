@@ -1213,7 +1213,7 @@ func (s *Server) handleVaultDocsList(w http.ResponseWriter, r *http.Request, _ *
 }
 
 func (s *Server) handleVaultDocsUpload(w http.ResponseWriter, r *http.Request, sess *his.UserSession) {
-	if err := r.ParseMultipartForm(20 << 20); err != nil {
+	if err := r.ParseMultipartForm(64 << 20); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "ไฟล์มีขนาดใหญ่เกินไปหรือไม่ถูกต้อง"})
 		return
 	}
@@ -1221,54 +1221,65 @@ func (s *Server) handleVaultDocsUpload(w http.ResponseWriter, r *http.Request, s
 	docType := strings.TrimSpace(r.FormValue("doc_type"))
 	note := strings.TrimSpace(r.FormValue("note"))
 
-	file, header, err := r.FormFile("file")
-	if err != nil {
+	headers := r.MultipartForm.File["file"]
+	if len(headers) == 0 {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "กรุณาเลือกไฟล์เอกสาร (PDF, JPG, PNG)"})
 		return
 	}
-	defer file.Close()
 
-	ext := strings.ToLower(filepath.Ext(header.Filename))
-	var mimeType string
-	switch ext {
-	case ".pdf":
-		mimeType = "application/pdf"
-	case ".jpg", ".jpeg":
-		mimeType = "image/jpeg"
-	case ".png":
-		mimeType = "image/png"
-	default:
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "รองรับเฉพาะไฟล์ PDF, JPG, JPEG หรือ PNG เท่านั้น"})
-		return
+	uploadedIDs := make([]int64, 0, len(headers))
+	for _, header := range headers {
+		ext := strings.ToLower(filepath.Ext(header.Filename))
+		var mimeType string
+		switch ext {
+		case ".pdf":
+			mimeType = "application/pdf"
+		case ".jpg", ".jpeg":
+			mimeType = "image/jpeg"
+		case ".png":
+			mimeType = "image/png"
+		default:
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": fmt.Sprintf("ไฟล์ %s ไม่รองรับ (รองรับเฉพาะ PDF, JPG, JPEG, PNG)", header.Filename)})
+			return
+		}
+
+		f, err := header.Open()
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "ไม่สามารถเปิดอ่านไฟล์ได้"})
+			return
+		}
+		raw, readErr := io.ReadAll(io.LimitReader(f, 16<<20))
+		f.Close()
+		if readErr != nil || len(raw) == 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": fmt.Sprintf("ไม่สามารถอ่านไฟล์ %s ได้", header.Filename)})
+			return
+		}
+
+		enc, err := crypto.EncryptBytes(raw, s.backupKey())
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+
+		id, err := s.store.InsertPatientDocument(db.PatientDocument{
+			HN:         hn,
+			DocType:    docType,
+			FileName:   filepath.Base(header.Filename),
+			MimeType:   mimeType,
+			FileSize:   int64(len(raw)),
+			EncData:    enc,
+			Note:       note,
+			UploadedBy: sess.Username,
+		})
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		uploadedIDs = append(uploadedIDs, id)
 	}
 
-	raw, err := io.ReadAll(io.LimitReader(file, 16<<20))
-	if err != nil || len(raw) == 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "ไม่สามารถอ่านไฟล์ได้"})
-		return
-	}
-	enc, err := crypto.EncryptBytes(raw, s.backupKey())
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
-		return
-	}
-
-	id, err := s.store.InsertPatientDocument(db.PatientDocument{
-		HN:         hn,
-		DocType:    docType,
-		FileName:   filepath.Base(header.Filename),
-		MimeType:   mimeType,
-		FileSize:   int64(len(raw)),
-		EncData:    enc,
-		Note:       note,
-		UploadedBy: sess.Username,
-	})
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
-		return
-	}
 	s.broker.Publish("vault_updated")
-	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "id": id})
+	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "uploaded": len(uploadedIDs), "ids": uploadedIDs})
 }
 
 func (s *Server) handleVaultDocsView(w http.ResponseWriter, r *http.Request, _ *his.UserSession) {
