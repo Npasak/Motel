@@ -216,3 +216,64 @@ func TestStoreCRUDAndDashboard(t *testing.T) {
 		t.Fatalf("SearchPatientPhones by multi-word name failed: %+v err=%v", pRes2, err)
 	}
 }
+
+func TestRestoreAndPurgeDeletedStay(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "purge_test.db"))
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer store.Close()
+
+	id, err := store.CreateStay(
+		Patient{HN: "PURGE1", TitlePrefix: "พระ", FullName: "ข้อมูล ผิดพลาด", Phone: "0812345678"},
+		Stay{CheckinDate: "2026-12-22", PatientType: "พระภิกษุ (OPD รอนัด)", StayReason: "รอตรวจตามนัด", CreatedBy: "staff01"},
+	)
+	if err != nil {
+		t.Fatalf("CreateStay failed: %v", err)
+	}
+	if _, err := store.InsertPatientDocument(PatientDocument{
+		HN:         "PURGE1",
+		DocType:    "บัตรประชาชน",
+		FileName:   "id.jpg",
+		MimeType:   "image/jpeg",
+		FileSize:   4,
+		EncData:    []byte("data"),
+		UploadedBy: "staff01",
+	}); err != nil {
+		t.Fatalf("InsertPatientDocument failed: %v", err)
+	}
+
+	// Purge before soft-delete must fail.
+	if err := store.PurgeDeletedStay(id, false); err == nil {
+		t.Fatal("expected PurgeDeletedStay on ACTIVE stay to fail")
+	}
+
+	// Soft-delete then restore.
+	if err := store.DeleteStay(id, "staff01"); err != nil {
+		t.Fatalf("DeleteStay failed: %v", err)
+	}
+	if err := store.RestoreDeletedStay(id, "admin01"); err != nil {
+		t.Fatalf("RestoreDeletedStay failed: %v", err)
+	}
+	restored, err := store.GetStayByID(id)
+	if err != nil || restored == nil || restored.Status != "ACTIVE" || restored.DeletedBy != "" {
+		t.Fatalf("expected restored ACTIVE stay, got %+v err=%v", restored, err)
+	}
+
+	// Soft-delete again, then purge with wipePatient=true.
+	if err := store.DeleteStay(id, "admin01"); err != nil {
+		t.Fatalf("second DeleteStay failed: %v", err)
+	}
+	if err := store.PurgeDeletedStay(id, true); err != nil {
+		t.Fatalf("PurgeDeletedStay(wipePatient=true) failed: %v", err)
+	}
+	if got, _ := store.GetStayByID(id); got != nil {
+		t.Fatalf("expected purged stay to be nil, got %+v", got)
+	}
+	if docs, _ := store.ListPatientDocuments("PURGE1"); len(docs) != 0 {
+		t.Fatalf("expected patient docs to be wiped, got %d", len(docs))
+	}
+	if phones, _ := store.SearchPatientPhones("PURGE1"); len(phones) != 0 {
+		t.Fatalf("expected patient master record to be wiped, got %+v", phones)
+	}
+}

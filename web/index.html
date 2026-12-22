@@ -478,6 +478,35 @@
         </div>
         <div id="updStatusMsg" class="alert hidden"></div>
       </div>
+
+      <div class="card glass-card">
+        <div class="card-head row-between">
+          <div>
+            <h2>ศูนย์ควบคุมข้อมูลผิดพลาด / ข้อมูลหลุด (Admin)</h2>
+            <p class="muted">กู้คืนหรือลบถาวรข้อมูลในถังขยะ และสั่งปิดหน้าต่าง/ซิงค์ข้อมูลหรือเตะออกจากระบบทุกเครื่องในวง LAN ทันที</p>
+          </div>
+          <div class="toolbar">
+            <button type="button" id="btnForceResync" class="btn btn-secondary btn-xs">🔄 สั่งซิงค์ &amp; ปิดหน้าต่างทุกเครื่องทันที</button>
+            <button type="button" id="btnForceLogoutAll" class="btn btn-danger btn-xs">🚪 บังคับออกจากระบบทุกเครื่อง</button>
+            <button type="button" id="btnRefreshDeleted" class="btn btn-ghost btn-xs">↻ รีเฟรชถังขยะ</button>
+          </div>
+        </div>
+        <div id="govStatusMsg" class="alert hidden"></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>HN</th>
+                <th>ชื่อ-สกุล</th>
+                <th>วันที่เข้า - ออก</th>
+                <th>ผู้ลบ / วันเวลาที่ลบ</th>
+                <th>จัดการ (ถังขยะ)</th>
+              </tr>
+            </thead>
+            <tbody id="deletedStaysBody"></tbody>
+          </table>
+        </div>
+      </div>
     </section>
     {{end}}
   </main>

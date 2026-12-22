@@ -203,6 +203,20 @@ func (s *SessionStore) DeleteByUsername(username string) {
 	}
 }
 
+// DeleteAllExcept invalidates all active sessions except keepToken and returns how many were removed.
+func (s *SessionStore) DeleteAllExcept(keepToken string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	removed := 0
+	for tok := range s.sessions {
+		if tok != keepToken {
+			delete(s.sessions, tok)
+			removed++
+		}
+	}
+	return removed
+}
+
 // LookupPatient queries daily-pt/api/it_nurse_get_patient.php using the user's upstream session.
 func (s *SessionStore) LookupPatient(sess *UserSession, hn string) (*HISPatient, error) {
 	if sess == nil || sess.Client == nil {

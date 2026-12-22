@@ -148,6 +148,12 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/update/check", s.requireRole("admin", s.handleUpdateCheck))
 	mux.HandleFunc("POST /api/update/apply", s.requireRole("admin", s.handleUpdateApply))
 
+	mux.HandleFunc("GET /api/admin/deleted-stays", s.requireRole("admin", s.handleListDeletedStays))
+	mux.HandleFunc("POST /api/admin/deleted-stays/{id}/restore", s.requireRole("admin", s.handleRestoreDeletedStay))
+	mux.HandleFunc("DELETE /api/admin/deleted-stays/{id}/purge", s.requireRole("admin", s.handlePurgeDeletedStay))
+	mux.HandleFunc("POST /api/admin/force-resync", s.requireRole("admin", s.handleForceResync))
+	mux.HandleFunc("POST /api/admin/force-logout-all", s.requireRole("admin", s.handleForceLogoutAll))
+
 	return mux
 }
 
@@ -1562,4 +1568,66 @@ func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request, _ *hi
 			resetRunning()
 		}
 	}()
+}
+
+func (s *Server) handleListDeletedStays(w http.ResponseWriter, _ *http.Request, _ *his.UserSession) {
+	stays, err := s.store.ListStays(db.StayFilter{Status: "DELETED"})
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	sort.Slice(stays, func(i, j int) bool {
+		if stays[i].DeletedAt != stays[j].DeletedAt {
+			return stays[i].DeletedAt > stays[j].DeletedAt
+		}
+		return stays[i].ID > stays[j].ID
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "stays": enrichStays(stays)})
+}
+
+func (s *Server) handleRestoreDeletedStay(w http.ResponseWriter, r *http.Request, sess *his.UserSession) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "รหัสรายการไม่ถูกต้อง"})
+		return
+	}
+	if err := s.store.RestoreDeletedStay(id, sess.Username); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	s.broker.Publish("stays_updated")
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handlePurgeDeletedStay(w http.ResponseWriter, r *http.Request, _ *his.UserSession) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "รหัสรายการไม่ถูกต้อง"})
+		return
+	}
+	wipeHN := r.URL.Query().Get("wipe_hn") == "1"
+	if err := s.store.PurgeDeletedStay(id, wipeHN); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	s.broker.Publish("force_resync")
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleForceResync(w http.ResponseWriter, _ *http.Request, _ *his.UserSession) {
+	s.broker.Publish("force_resync")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"message": "ส่งคำสั่งซิงค์ข้อมูลใหม่และปิดหน้าต่างค้างไปยังทุกเครื่องในวง LAN แล้ว",
+	})
+}
+
+func (s *Server) handleForceLogoutAll(w http.ResponseWriter, _ *http.Request, sess *his.UserSession) {
+	removed := s.sessions.DeleteAllExcept(sess.Token)
+	s.broker.Publish("force_logout")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"removed": removed,
+		"message": fmt.Sprintf("บังคับออกจากระบบผู้ใช้งานอื่นทั้งหมดแล้ว (%d เซสชัน)", removed),
+	})
 }

@@ -852,6 +852,84 @@ func (s *Store) DeleteStay(id int64, staff string) error {
 	return nil
 }
 
+// RestoreDeletedStay restores a soft-deleted stay back to ACTIVE (or DISCHARGED if checked out).
+func (s *Store) RestoreDeletedStay(id int64, staff string) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
+	var status, actualOut string
+	err := s.sql.QueryRow(`SELECT status, actual_checkout_date FROM stays WHERE id = ?`, id).Scan(&status, &actualOut)
+	if err == sql.ErrNoRows {
+		return fmt.Errorf("ไม่พบรายการ #%d", id)
+	}
+	if err != nil {
+		return err
+	}
+	if status != "DELETED" {
+		return fmt.Errorf("รายการนี้ไม่ได้อยู่ในสถานะถูกลบ")
+	}
+
+	nextStatus := "ACTIVE"
+	if strings.TrimSpace(actualOut) != "" {
+		nextStatus = "DISCHARGED"
+	}
+	now := nowISO()
+	if _, err := s.sql.Exec(`
+		UPDATE stays
+		SET status = ?, deleted_at = '', deleted_by = '', version = version + 1, updated_by = ?, updated_at = ?
+		WHERE id = ?
+	`, nextStatus, staff, now, id); err != nil {
+		return err
+	}
+	_ = s.SyncEncrypted()
+	return nil
+}
+
+// PurgeDeletedStay permanently deletes a DELETED stay (and optionally all records/documents for that HN).
+func (s *Store) PurgeDeletedStay(id int64, wipePatient bool) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
+	var hn, status string
+	err := s.sql.QueryRow(`SELECT hn, status FROM stays WHERE id = ?`, id).Scan(&hn, &status)
+	if err == sql.ErrNoRows {
+		return fmt.Errorf("ไม่พบรายการ #%d", id)
+	}
+	if err != nil {
+		return err
+	}
+	if status != "DELETED" {
+		return fmt.Errorf("กรุณาลบรายการลงถังขยะก่อนลบถาวร")
+	}
+
+	tx, err := s.sql.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec(`DELETE FROM stays WHERE id = ? AND status = 'DELETED'`, id); err != nil {
+		return err
+	}
+	if wipePatient && hn != "" {
+		if _, err := tx.Exec(`DELETE FROM stays WHERE hn = ?`, hn); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM patient_documents WHERE hn = ?`, hn); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM patients WHERE hn = ?`, hn); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	_, _ = s.sql.Exec(`VACUUM`)
+	_ = s.SyncEncrypted()
+	return nil
+}
+
 // ListStays returns stays joined with patient info matching the given filter.
 func (s *Store) ListStays(f StayFilter) ([]Stay, error) {
 	query := `

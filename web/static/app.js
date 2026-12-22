@@ -205,6 +205,7 @@
         loadOptions();
         refreshBackupList();
         loadUsers();
+        loadDeletedStays();
       }
       if (btn.dataset.tab === "patients") loadVaultPatients(true);
     });
@@ -1909,6 +1910,7 @@
     await loadDashboard();
     startLiveSync();
     initAutoUpdate();
+    initAdminGovernance();
   })();
 
   function startLiveSync() {
@@ -1933,6 +1935,32 @@
     };
     es.addEventListener("server_updating", () => {
       if (badge) badge.textContent = "🔄 เซิร์ฟเวอร์กำลังอัปเดต...";
+    });
+    es.addEventListener("force_resync", async () => {
+      document.querySelectorAll(".modal").forEach((m) => m.classList.add("hidden"));
+      currentVaultPatient = null;
+      showToast("🔄 Admin สั่งซิงค์ข้อมูลใหม่ — ปิดหน้าต่างค้างและอัปเดตข้อมูลล่าสุดแล้ว");
+      try {
+        await loadOptions();
+        await loadDashboard();
+        if (document.getElementById("tab-history")?.classList.contains("active")) {
+          await loadHistory(false);
+        }
+        if (document.getElementById("tab-patients")?.classList.contains("active") && (userRole === "super" || userRole === "admin")) {
+          await loadVaultPatients(false);
+        }
+        if (document.getElementById("tab-settings")?.classList.contains("active") && userRole === "admin") {
+          await loadDeletedStays();
+        }
+      } catch {}
+    });
+    es.addEventListener("force_logout", async () => {
+      try {
+        const res = await fetch("/api/dashboard", { cache: "no-store" });
+        if (res.status === 401) {
+          window.location.replace("/login");
+        }
+      } catch {}
     });
     es.addEventListener("stays_updated", () => {
       clearTimeout(reloadTimer);
@@ -2101,5 +2129,137 @@
     }
 
     fetchUpdateStatus(false);
+  }
+
+  async function loadDeletedStays() {
+    const tbody = document.getElementById("deletedStaysBody");
+    if (!tbody) return;
+    try {
+      const res = await fetch("/api/admin/deleted-stays", { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        tbody.innerHTML = `<tr><td colspan="5" class="muted">ไม่สามารถโหลดรายการถังขยะได้</td></tr>`;
+        return;
+      }
+      const stays = data.stays || [];
+      if (stays.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" class="muted" style="text-align:center;">ไม่มีรายการในถังขยะ</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = stays.map((st) => `
+        <tr>
+          <td><strong>${escapeHtml(st.hn)}</strong></td>
+          <td>${escapeHtml(st.display_name || ((st.title_prefix || "") + " " + (st.full_name || "")).trim())}</td>
+          <td>${escapeHtml(st.checkin_date_thai || "-")} → ${escapeHtml(st.planned_checkout_date_thai || "-")}</td>
+          <td>${escapeHtml(st.deleted_by || "-")} <span class="muted">(${escapeHtml(st.deleted_at || "-")})</span></td>
+          <td style="white-space:nowrap;">
+            <button type="button" class="btn btn-secondary btn-xs btn-restore-stay" data-id="${st.id}">กู้คืน</button>
+            <button type="button" class="btn btn-danger btn-xs btn-purge-stay" data-id="${st.id}" data-hn="${escapeHtml(st.hn)}">ลบถาวร</button>
+            <button type="button" class="btn btn-danger btn-xs btn-wipe-hn" data-id="${st.id}" data-hn="${escapeHtml(st.hn)}" title="ลบประวัตินี้ + ข้อมูลผู้ป่วย + เอกสารลับของ HN นี้ทั้งหมดถาวร">ล้างข้อมูล HN นี้ทั้งหมด</button>
+          </td>
+        </tr>
+      `).join("");
+    } catch {
+      tbody.innerHTML = `<tr><td colspan="5" class="muted">โหลดข้อมูลไม่สำเร็จ</td></tr>`;
+    }
+  }
+
+  function initAdminGovernance() {
+    const tbody = document.getElementById("deletedStaysBody");
+    const msgEl = document.getElementById("govStatusMsg");
+    const btnResync = document.getElementById("btnForceResync");
+    const btnLogoutAll = document.getElementById("btnForceLogoutAll");
+    const btnRefresh = document.getElementById("btnRefreshDeleted");
+
+    const showGovMsg = (text, isErr) => {
+      if (!msgEl) return;
+      msgEl.className = isErr ? "alert alert-error" : "alert alert-success";
+      msgEl.textContent = text;
+    };
+
+    if (btnRefresh) {
+      btnRefresh.addEventListener("click", () => loadDeletedStays());
+    }
+
+    if (btnResync) {
+      btnResync.addEventListener("click", async () => {
+        if (!confirm("สั่งซิงค์ข้อมูลใหม่และปิดหน้าต่างแก้ไข/เอกสารลับที่เปิดค้างอยู่บนทุกเครื่องในวง LAN ทันที?")) return;
+        try {
+          const res = await fetch("/api/admin/force-resync", { method: "POST" });
+          const data = await res.json();
+          if (!res.ok || !data.ok) throw new Error(data.error || "ส่งคำสั่งไม่สำเร็จ");
+          showGovMsg(data.message || "ส่งคำสั่งซิงค์ทุกเครื่องแล้ว", false);
+        } catch (err) {
+          showGovMsg(err.message, true);
+        }
+      });
+    }
+
+    if (btnLogoutAll) {
+      btnLogoutAll.addEventListener("click", async () => {
+        if (!confirm("ยืนยันบังคับผู้ใช้งานอื่นทั้งหมดในวง LAN ออกจากระบบทันที?\n(บัญชี Admin ที่คุณใช้อยู่จะไม่ถูกตัดออก)")) return;
+        try {
+          const res = await fetch("/api/admin/force-logout-all", { method: "POST" });
+          const data = await res.json();
+          if (!res.ok || !data.ok) throw new Error(data.error || "ดำเนินการไม่สำเร็จ");
+          showGovMsg(data.message || "บังคับออกจากระบบทุกเครื่องแล้ว", false);
+        } catch (err) {
+          showGovMsg(err.message, true);
+        }
+      });
+    }
+
+    if (tbody) {
+      tbody.addEventListener("click", async (e) => {
+        const restoreBtn = e.target.closest(".btn-restore-stay");
+        if (restoreBtn) {
+          const id = restoreBtn.dataset.id;
+          if (!confirm(`กู้คืนรายการ #${id} กลับสู่ระบบ?`)) return;
+          try {
+            const res = await fetch(`/api/admin/deleted-stays/${id}/restore`, { method: "POST" });
+            const data = await res.json();
+            if (!res.ok || !data.ok) throw new Error(data.error || "กู้คืนไม่สำเร็จ");
+            showGovMsg(`กู้คืนรายการ #${id} เรียบร้อยแล้ว`, false);
+            await Promise.all([loadDeletedStays(), loadDashboard()]);
+          } catch (err) {
+            showGovMsg(err.message, true);
+          }
+          return;
+        }
+
+        const purgeBtn = e.target.closest(".btn-purge-stay");
+        if (purgeBtn) {
+          const id = purgeBtn.dataset.id;
+          const hn = purgeBtn.dataset.hn;
+          if (!confirm(`ยืนยันลบรายการ #${id} (HN ${hn}) ออกจากฐานข้อมูลอย่างถาวร?\n\n⚠️ ข้อมูลนี้จะไม่สามารถกู้คืนได้อีก และทุกเครื่องในวง LAN จะซิงค์ใหม่ทันที`)) return;
+          try {
+            const res = await fetch(`/api/admin/deleted-stays/${id}/purge`, { method: "DELETE" });
+            const data = await res.json();
+            if (!res.ok || !data.ok) throw new Error(data.error || "ลบถาวรไม่สำเร็จ");
+            showGovMsg(`ลบรายการ #${id} ถาวรและสั่งซิงค์ทุกเครื่องแล้ว`, false);
+            await Promise.all([loadDeletedStays(), loadDashboard()]);
+          } catch (err) {
+            showGovMsg(err.message, true);
+          }
+          return;
+        }
+
+        const wipeBtn = e.target.closest(".btn-wipe-hn");
+        if (wipeBtn) {
+          const id = wipeBtn.dataset.id;
+          const hn = wipeBtn.dataset.hn;
+          if (!confirm(`⚠️ คำเตือน: ยืนยัน "ล้างข้อมูล HN ${hn} ทั้งหมด" อย่างถาวร?\n\nประวัติการฝากนอน, ข้อมูลทะเบียนผู้ป่วย, รูปถ่าย และเอกสารลับทั้งหมดของ HN ${hn} จะถูกลบทิ้งถาวรทันที และปิดหน้าต่างทุกเครื่องในวง LAN`)) return;
+          try {
+            const res = await fetch(`/api/admin/deleted-stays/${id}/purge?wipe_hn=1`, { method: "DELETE" });
+            const data = await res.json();
+            if (!res.ok || !data.ok) throw new Error(data.error || "ล้างข้อมูลไม่สำเร็จ");
+            showGovMsg(`ล้างข้อมูลและเอกสารลับของ HN ${hn} ถาวรแล้ว`, false);
+            await Promise.all([loadDeletedStays(), loadDashboard()]);
+          } catch (err) {
+            showGovMsg(err.message, true);
+          }
+        }
+      });
+    }
   }
 })();
