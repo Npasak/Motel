@@ -167,6 +167,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/sync/status", s.requireRole("admin", s.handleSyncStatus))
 	mux.HandleFunc("POST /api/sync/config", s.requireRole("admin", s.handleSyncConfig))
 	mux.HandleFunc("POST /api/sync/now", s.requireRole("admin", s.handleSyncNow))
+	mux.HandleFunc("POST /api/sync/activity", s.requireAPIAuth(s.handleSyncActivity))
 	mux.HandleFunc("GET /api/sync/gas-script", s.requireRole("admin", s.handleSyncGasScript))
 
 	return mux
@@ -1706,6 +1707,17 @@ func (s *Server) handleSyncNow(w http.ResponseWriter, r *http.Request, _ *his.Us
 		"summary": sum,
 		"status":  s.syncer.GetStatus(),
 	})
+}
+
+func (s *Server) handleSyncActivity(w http.ResponseWriter, r *http.Request, _ *his.UserSession) {
+	var body struct {
+		Resume bool `json:"resume"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if s.syncer != nil {
+		s.syncer.NotifyActivity(body.Resume)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleSyncGasScript(w http.ResponseWriter, _ *http.Request, _ *his.UserSession) {

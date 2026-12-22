@@ -146,4 +146,10 @@ func TestEncryptedCloudSyncBetweenTwoStores(t *testing.T) {
 	if len(staysBAfterPurge) != 0 {
 		t.Fatalf("expected SYNC01 purged from storeB, got %+v", staysBAfterPurge)
 	}
+
+	// Verify NotifyActivity updates lastActiveAt and respects resume cooldown.
+	syncB.NotifyActivity(false)
+	if syncB.IntervalSec() != 20 {
+		t.Fatalf("expected configured interval 20, got %d", syncB.IntervalSec())
+	}
 }

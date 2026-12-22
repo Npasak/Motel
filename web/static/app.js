@@ -1913,6 +1913,7 @@
     initAutoUpdate();
     initAdminGovernance();
     initCloudSync();
+    initSmartSyncActivity();
   })();
 
   function startLiveSync() {
@@ -2345,7 +2346,7 @@
       e.preventDefault();
       const sync_url = (document.getElementById("syncUrlInput")?.value || "").trim();
       const rawInt = document.getElementById("syncIntervalInput")?.value;
-      const interval_sec = rawInt === "" ? 60 : (parseInt(rawInt, 10) || 0);
+      const interval_sec = rawInt === "" ? 30 : (parseInt(rawInt, 10) || 0);
       if (msgEl) {
         msgEl.className = "alert alert-info";
         msgEl.textContent = "กำลังบันทึกและทดสอบเชื่อมต่อ Cloud Sync...";
@@ -2422,5 +2423,60 @@
         }
       });
     }
+  }
+
+  function initSmartSyncActivity() {
+    let lastInteractionAt = Date.now();
+    let lastResumePingAt = 0;
+
+    const isWindowActive = () =>
+      document.visibilityState === "visible" &&
+      document.hasFocus() &&
+      !document.body.classList.contains("ambient-idle");
+
+    const pingActivity = (resume) => {
+      const now = Date.now();
+      if (resume) {
+        if (now - lastResumePingAt < 15000) return;
+        lastResumePingAt = now;
+      }
+      fetch("/api/sync/activity", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ resume: !!resume }),
+      }).catch(() => {});
+    };
+
+    const markInteraction = () => {
+      if (isWindowActive()) {
+        lastInteractionAt = Date.now();
+      }
+    };
+
+    ["pointerdown", "keydown", "input", "scroll", "wheel", "touchstart"].forEach((ev) => {
+      window.addEventListener(ev, markInteraction, { passive: true });
+    });
+
+    window.addEventListener("focus", () => {
+      if (isWindowActive()) {
+        lastInteractionAt = Date.now();
+        pingActivity(true);
+      }
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (isWindowActive()) {
+        lastInteractionAt = Date.now();
+        pingActivity(true);
+      }
+    });
+
+    setInterval(() => {
+      if (isWindowActive() && Date.now() - lastInteractionAt < 120000) {
+        pingActivity(false);
+      }
+    }, 25000);
+
+    pingActivity(true);
   }
 })();

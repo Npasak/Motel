@@ -57,13 +57,16 @@ type Syncer struct {
 	onRemoteMerged func()
 	httpClient     *http.Client
 
-	syncMu     sync.Mutex
-	stateMu    sync.RWMutex
-	deviceID   string
-	lastSyncAt string
-	lastResult string
-	lastError  string
-	pushCh     chan struct{}
+	syncMu            sync.Mutex
+	stateMu           sync.RWMutex
+	deviceID          string
+	lastSyncAt        string
+	lastResult        string
+	lastError         string
+	lastActiveAt      time.Time
+	lastSyncAttemptAt time.Time
+	pushCh            chan struct{}
+	resumeCh          chan struct{}
 }
 
 // New creates a Syncer bound to store and encryption key.
@@ -92,7 +95,25 @@ func New(store *db.Store, key []byte, port, defaultSyncURL string, onRemoteMerge
 		onRemoteMerged: onRemoteMerged,
 		httpClient:     &http.Client{Timeout: 25 * time.Second},
 		deviceID:       devID,
+		lastActiveAt:   time.Now(),
 		pushCh:         make(chan struct{}, 1),
+		resumeCh:       make(chan struct{}, 1),
+	}
+}
+
+// NotifyActivity records active user interaction inside the monk-stay window.
+// When resume is true (login or window focus), it triggers an immediate sync if >= 15s since last attempt.
+func (s *Syncer) NotifyActivity(resume bool) {
+	s.stateMu.Lock()
+	s.lastActiveAt = time.Now()
+	sinceLast := time.Since(s.lastSyncAttemptAt)
+	s.stateMu.Unlock()
+
+	if resume && sinceLast >= 15*time.Second && strings.TrimSpace(s.store.GetSetting(SettingSyncURL)) != "" {
+		select {
+		case s.resumeCh <- struct{}{}:
+		default:
+		}
 	}
 }
 
@@ -130,6 +151,11 @@ func (s *Syncer) Start(ctx context.Context) {
 					_, _ = s.SyncNow(ctx)
 					lastTick = time.Now()
 				}
+			case <-s.resumeCh:
+				if strings.TrimSpace(s.store.GetSetting(SettingSyncURL)) != "" {
+					_, _ = s.SyncNow(ctx)
+					lastTick = time.Now()
+				}
 			case <-ticker.C:
 				urlStr := strings.TrimSpace(s.store.GetSetting(SettingSyncURL))
 				if urlStr == "" {
@@ -137,6 +163,12 @@ func (s *Syncer) Start(ctx context.Context) {
 				}
 				interval := s.IntervalSec()
 				if interval <= 0 {
+					continue
+				}
+				s.stateMu.RLock()
+				activeRecently := time.Since(s.lastActiveAt) <= 2*time.Minute
+				s.stateMu.RUnlock()
+				if !activeRecently {
 					continue
 				}
 				if time.Since(lastTick) >= time.Duration(interval)*time.Second {
@@ -160,15 +192,15 @@ func (s *Syncer) MarkDirty() {
 	}
 }
 
-// IntervalSec returns the configured sync interval in seconds (default 60s lightweight status check; 0 = manual/push-only).
+// IntervalSec returns the Smart Sync active-mode interval in seconds (default 30s while active; 0 = push-only).
 func (s *Syncer) IntervalSec() int {
 	raw := strings.TrimSpace(s.store.GetSetting(SettingSyncInterval))
 	if raw == "" {
-		return 60
+		return 30
 	}
 	v, err := strconv.Atoi(raw)
 	if err != nil || v < 0 {
-		return 60
+		return 30
 	}
 	if v > 0 && v < 10 {
 		return 10
@@ -246,6 +278,10 @@ func (s *Syncer) SyncNow(ctx context.Context) (SyncSummary, error) {
 	if syncURL == "" {
 		return sum, fmt.Errorf("ยังไม่ได้ตั้งค่า URL สำหรับ Cloud Sync")
 	}
+
+	s.stateMu.Lock()
+	s.lastSyncAttemptAt = time.Now()
+	s.stateMu.Unlock()
 
 	recordErr := func(err error) (SyncSummary, error) {
 		s.stateMu.Lock()

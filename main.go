@@ -24,8 +24,8 @@ import (
 	"motel/internal/singleinstance"
 )
 
-// AppVersion is injected at build time via -ldflags "-X main.AppVersion=v1.0.9".
-var AppVersion = "v1.0.9"
+// AppVersion is injected at build time via -ldflags "-X main.AppVersion=v1.1.0".
+var AppVersion = "v1.1.0"
 
 //go:embed web/*
 var embeddedWeb embed.FS
