@@ -672,6 +672,71 @@
   }
 
   document.getElementById("btnFilterHistory").addEventListener("click", () => loadHistory(true));
+
+  // =========================================================
+  // ONE SEARCH: QUICK PHONE LOOKUP (HN / NAME / SURNAME)
+  // =========================================================
+  const onePhoneInput = document.getElementById("onePhoneInput");
+  const onePhoneResults = document.getElementById("onePhoneResults");
+  const onePhoneBody = document.getElementById("onePhoneBody");
+  let onePhoneTimer = null;
+
+  async function runOnePhoneSearch() {
+    const q = (onePhoneInput?.value || "").trim();
+    if (!q) {
+      onePhoneResults.classList.add("hidden");
+      onePhoneBody.innerHTML = "";
+      return;
+    }
+    const data = await apiFetch(`/api/phone-search?q=${encodeURIComponent(q)}`);
+    const rows = data.results || [];
+    onePhoneResults.classList.remove("hidden");
+    if (rows.length === 0) {
+      onePhoneBody.innerHTML = `<tr><td colspan="6" class="muted" style="text-align:center;">ไม่พบข้อมูลที่ตรงกับ "${esc(q)}"</td></tr>`;
+      return;
+    }
+    onePhoneBody.innerHTML = rows
+      .map((r) => {
+        const phoneHtml = r.phone
+          ? `<strong style="color:#0f766e; font-size:14.5px;">📞 ${esc(r.phone)}</strong>`
+          : `<span class="muted">ยังไม่ระบุเบอร์</span>`;
+        const copyBtn = r.phone
+          ? `<button type="button" class="btn btn-secondary btn-xs" onclick="window.__copyPhone('${esc(r.phone)}')">คัดลอกเบอร์</button>`
+          : `<span class="muted">-</span>`;
+        return `<tr>
+          <td><strong>${esc(r.hn)}</strong></td>
+          <td><strong>${esc(r.display_name)}</strong></td>
+          <td>${phoneHtml}</td>
+          <td>${esc(r.address || "-")}</td>
+          <td>${esc(r.last_checkin_thai || "-")}</td>
+          <td>${copyBtn}</td>
+        </tr>`;
+      })
+      .join("");
+  }
+
+  window.__copyPhone = async (phone) => {
+    try {
+      await navigator.clipboard.writeText(phone);
+      showToast(`คัดลอกเบอร์ ${phone} แล้ว`);
+    } catch {
+      showToast(`เบอร์โทร: ${phone}`);
+    }
+  };
+
+  onePhoneInput?.addEventListener("input", () => {
+    clearTimeout(onePhoneTimer);
+    onePhoneTimer = setTimeout(runOnePhoneSearch, 200);
+  });
+  onePhoneInput?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); runOnePhoneSearch(); }
+  });
+  document.getElementById("btnOnePhoneSearch")?.addEventListener("click", runOnePhoneSearch);
+  document.getElementById("btnOnePhoneClear")?.addEventListener("click", () => {
+    if (onePhoneInput) onePhoneInput.value = "";
+    onePhoneResults.classList.add("hidden");
+    onePhoneBody.innerHTML = "";
+  });
   document.getElementById("btnLoadMoreHistory").addEventListener("click", () => {
     historyLimit += 10;
     renderHistoryTable();

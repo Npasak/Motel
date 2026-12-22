@@ -103,6 +103,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /report/view", s.requirePageAuth(s.handleReportView))
 
 	mux.HandleFunc("GET /api/patient-lookup", s.requireAPIAuth(s.handlePatientLookup))
+	mux.HandleFunc("GET /api/phone-search", s.requireAPIAuth(s.handlePhoneSearch))
 	mux.HandleFunc("GET /api/events", s.requireAPIAuth(s.handleEvents))
 	mux.HandleFunc("GET /api/address-suggest", s.requireAPIAuth(s.handleAddressSuggest))
 	mux.HandleFunc("GET /api/dashboard", s.requireAPIAuth(s.handleDashboard))
@@ -479,6 +480,33 @@ func (s *Server) handlePatientLookup(w http.ResponseWriter, r *http.Request, ses
 			return ""
 		}(),
 	})
+}
+
+func (s *Server) handlePhoneSearch(w http.ResponseWriter, r *http.Request, _ *his.UserSession) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	rows, err := s.store.SearchPatientPhones(q)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	type outItem struct {
+		HN              string `json:"hn"`
+		DisplayName     string `json:"display_name"`
+		Phone           string `json:"phone"`
+		Address         string `json:"address"`
+		LastCheckinThai string `json:"last_checkin_thai"`
+	}
+	out := make([]outItem, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, outItem{
+			HN:              row.HN,
+			DisplayName:     formatDisplayName(row.TitlePrefix, row.FullName),
+			Phone:           row.Phone,
+			Address:         row.Address,
+			LastCheckinThai: formatThaiDateBE(row.LastCheckin),
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "results": out})
 }
 
 func (s *Server) handleAddressSuggest(w http.ResponseWriter, r *http.Request, _ *his.UserSession) {

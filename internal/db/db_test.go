@@ -205,4 +205,14 @@ func TestStoreCRUDAndDashboard(t *testing.T) {
 	); err == nil {
 		t.Fatalf("expected stale UpdateStay with version=1 to fail")
 	}
+
+	// Test One Search phone lookup by HN and multi-word name.
+	pRes1, err := store.SearchPatientPhones("AB1234")
+	if err != nil || len(pRes1) == 0 || pRes1[0].HN != "AB1234" {
+		t.Fatalf("SearchPatientPhones by HN failed: %+v err=%v", pRes1, err)
+	}
+	pRes2, err := store.SearchPatientPhones("พระ ทดสอบ ล็อก")
+	if err != nil || len(pRes2) == 0 || pRes2[0].HN != "LOCK01" {
+		t.Fatalf("SearchPatientPhones by multi-word name failed: %+v err=%v", pRes2, err)
+	}
 }

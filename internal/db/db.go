@@ -894,8 +894,8 @@ func (s *Store) ListStays(f StayFilter) ([]Stay, error) {
 	}
 	if q := strings.TrimSpace(f.Query); q != "" {
 		like := "%" + q + "%"
-		query += " AND (s.hn LIKE ? OR p.full_name LIKE ? OR p.id_card LIKE ? OR p.address LIKE ? OR p.temple_name LIKE ? OR p.province LIKE ? OR p.phone LIKE ? OR s.stay_reason LIKE ? OR s.stay_detail LIKE ? OR s.bed_no LIKE ?)"
-		args = append(args, like, like, like, like, like, like, like, like, like, like)
+		query += " AND (s.hn LIKE ? OR p.full_name LIKE ? OR (p.title_prefix || ' ' || p.full_name) LIKE ? OR p.id_card LIKE ? OR p.address LIKE ? OR p.temple_name LIKE ? OR p.province LIKE ? OR p.phone LIKE ? OR s.stay_reason LIKE ? OR s.stay_detail LIKE ? OR s.bed_no LIKE ?)"
+		args = append(args, like, like, like, like, like, like, like, like, like, like, like)
 	}
 
 	today := time.Now().Format("2006-01-02")
@@ -1210,6 +1210,55 @@ func (s *Store) GetReportSummary(fromDate, toDate string) (ReportSummary, error)
 		rep.ByStayReason = append(rep.ByStayReason, item)
 	}
 	return rep, reasonRows.Err()
+}
+
+// PhoneSearchResult holds quick contact lookup fields for One Search.
+type PhoneSearchResult struct {
+	HN          string `json:"hn"`
+	TitlePrefix string `json:"title_prefix"`
+	FullName    string `json:"full_name"`
+	Phone       string `json:"phone"`
+	Address     string `json:"address"`
+	LastCheckin string `json:"last_checkin"`
+}
+
+// SearchPatientPhones finds patient phone numbers by HN, first name, last name, or phone.
+func (s *Store) SearchPatientPhones(q string) ([]PhoneSearchResult, error) {
+	q = strings.TrimSpace(q)
+	if q == "" {
+		return []PhoneSearchResult{}, nil
+	}
+	tokens := strings.Fields(q)
+	where := `WHERE 1=1`
+	var args []any
+	for _, tok := range tokens {
+		like := "%" + tok + "%"
+		where += ` AND (p.hn LIKE ? OR p.full_name LIKE ? OR (p.title_prefix || ' ' || p.full_name) LIKE ? OR p.phone LIKE ? OR p.address LIKE ?)`
+		args = append(args, like, like, like, like, like)
+	}
+
+	rows, err := s.sql.Query(`
+		SELECT p.hn, p.title_prefix, p.full_name, p.phone, p.address,
+		       COALESCE((SELECT MAX(st.checkin_date) FROM stays st WHERE st.hn = p.hn AND st.status <> 'DELETED'), '') AS last_checkin
+		FROM patients p
+		`+where+`
+		ORDER BY CASE WHEN p.phone <> '' THEN 0 ELSE 1 END, last_checkin DESC, p.hn ASC
+		LIMIT 15
+	`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]PhoneSearchResult, 0)
+	for rows.Next() {
+		var r PhoneSearchResult
+		if err := rows.Scan(&r.HN, &r.TitlePrefix, &r.FullName, &r.Phone, &r.Address, &r.LastCheckin); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // ListPatientsWithDocCount lists patients for the confidential registry with document and stay counts.

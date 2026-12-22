@@ -243,6 +243,36 @@
 
     <!-- TAB 2: HISTORY & REPORTS -->
     <section id="tab-history" class="tab-panel">
+      <!-- One Search Phone Lookup -->
+      <div class="card glass-card">
+        <div class="card-head row-between" style="margin-bottom:10px;">
+          <div>
+            <h2>🔍 One Search: ค้นหาเบอร์โทรศัพท์ (จาก HN / ชื่อ / นามสกุล)</h2>
+            <p class="muted">พิมพ์ HN, ชื่อ, นามสกุล หรือวัด เพื่อค้นหาเบอร์โทรติดต่ออย่างรวดเร็ว</p>
+          </div>
+        </div>
+        <div class="inline-form">
+          <input type="search" id="onePhoneInput" class="input-sm" style="flex:1; min-width:260px;" placeholder="พิมพ์ HN, ชื่อ หรือ นามสกุล เช่น SM0001 หรือ สมชาย ศรีสุข...">
+          <button type="button" id="btnOnePhoneSearch" class="btn btn-primary">ค้นหาเบอร์โทร</button>
+          <button type="button" id="btnOnePhoneClear" class="btn btn-ghost">ล้าง</button>
+        </div>
+        <div id="onePhoneResults" class="table-wrap hidden" style="margin-top:12px;">
+          <table>
+            <thead>
+              <tr>
+                <th>HN</th>
+                <th>ชื่อ-สกุล</th>
+                <th>เบอร์โทรศัพท์</th>
+                <th>วัด / ที่อยู่</th>
+                <th>เข้าพักล่าสุด</th>
+                <th>คัดลอก</th>
+              </tr>
+            </thead>
+            <tbody id="onePhoneBody"></tbody>
+          </table>
+        </div>
+      </div>
+
       <div class="card glass-card">
         <div class="card-head row-between">
           <div>
