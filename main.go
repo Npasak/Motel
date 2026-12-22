@@ -23,8 +23,8 @@ import (
 	"motel/internal/his"
 )
 
-// AppVersion is injected at build time via -ldflags "-X main.AppVersion=v1.0.4".
-var AppVersion = "v1.0.4"
+// AppVersion is injected at build time via -ldflags "-X main.AppVersion=v1.0.5".
+var AppVersion = "v1.0.5"
 
 //go:embed web/*
 var embeddedWeb embed.FS

@@ -92,7 +92,7 @@ func NewServer(store *db.Store, sessions *his.SessionStore, webFS fs.FS, cfg con
 		printReportTpl:  printReportTpl,
 		reportViewTpl:   reportViewTpl,
 	}
-	srv.syncer = syncer.New(store, crypto.DeriveKey(cfg.BackupUser, cfg.BackupPass), cfg.Port, func() {
+	srv.syncer = syncer.New(store, crypto.DeriveKey(cfg.BackupUser, cfg.BackupPass), cfg.Port, cfg.DefaultSyncURL, func() {
 		srv.broker.Publish("stays_updated")
 		srv.broker.Publish("options_updated")
 		srv.broker.Publish("vault_updated")

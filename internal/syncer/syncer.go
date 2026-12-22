@@ -21,11 +21,12 @@ import (
 )
 
 const (
-	SettingSyncURL      = "sync_url"
-	SettingSyncInterval = "sync_interval_sec"
-	SettingSyncLastRev  = "sync_last_rev"
-	SettingSyncDeviceID = "sync_device_id"
-	SettingSyncDirty    = "sync_dirty"
+	SettingSyncURL         = "sync_url"
+	SettingSyncInterval    = "sync_interval_sec"
+	SettingSyncLastRev     = "sync_last_rev"
+	SettingSyncDeviceID    = "sync_device_id"
+	SettingSyncDirty       = "sync_dirty"
+	SettingSyncInitialized = "sync_initialized"
 )
 
 // Status describes the current Cloud Sync & LAN Auto-Check state.
@@ -66,7 +67,7 @@ type Syncer struct {
 }
 
 // New creates a Syncer bound to store and encryption key.
-func New(store *db.Store, key []byte, port string, onRemoteMerged func()) *Syncer {
+func New(store *db.Store, key []byte, port, defaultSyncURL string, onRemoteMerged func()) *Syncer {
 	devID := strings.TrimSpace(store.GetSetting(SettingSyncDeviceID))
 	if devID == "" {
 		host, _ := os.Hostname()
@@ -77,6 +78,12 @@ func New(store *db.Store, key []byte, port string, onRemoteMerged func()) *Synce
 		_, _ = rand.Read(b[:])
 		devID = fmt.Sprintf("%s-%s", host, hex.EncodeToString(b[:]))
 		_ = store.SetSetting(SettingSyncDeviceID, devID)
+	}
+	if strings.TrimSpace(defaultSyncURL) != "" && store.GetSetting(SettingSyncInitialized) == "" {
+		if strings.TrimSpace(store.GetSetting(SettingSyncURL)) == "" {
+			_ = store.SetSetting(SettingSyncURL, strings.TrimSpace(defaultSyncURL))
+		}
+		_ = store.SetSetting(SettingSyncInitialized, "1")
 	}
 	return &Syncer{
 		store:          store,
@@ -99,6 +106,11 @@ func (s *Syncer) Start(ctx context.Context) {
 		defer ticker.Stop()
 
 		var lastTick time.Time
+		if strings.TrimSpace(s.store.GetSetting(SettingSyncURL)) != "" && s.IntervalSec() > 0 {
+			time.Sleep(2 * time.Second)
+			_, _ = s.SyncNow(ctx)
+			lastTick = time.Now()
+		}
 		for {
 			select {
 			case <-ctx.Done():
@@ -183,6 +195,7 @@ func (s *Syncer) Configure(syncURL string, intervalSec int) error {
 	if err := s.store.SetSetting(SettingSyncInterval, strconv.Itoa(intervalSec)); err != nil {
 		return err
 	}
+	_ = s.store.SetSetting(SettingSyncInitialized, "1")
 	if syncURL != "" && syncURL != oldURL {
 		_ = s.store.SetSetting(SettingSyncLastRev, "0")
 		_ = s.store.SetSetting(SettingSyncDirty, "1")

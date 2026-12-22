@@ -77,8 +77,8 @@ func TestEncryptedCloudSyncBetweenTwoStores(t *testing.T) {
 	}
 	defer storeB.Close()
 
-	syncA := New(storeA, key, "8080", nil)
-	syncB := New(storeB, key, "5000", nil)
+	syncA := New(storeA, key, "8080", "", nil)
+	syncB := New(storeB, key, "5000", "", nil)
 
 	if err := syncA.Configure(relay.URL, 20); err != nil {
 		t.Fatalf("configure A: %v", err)
