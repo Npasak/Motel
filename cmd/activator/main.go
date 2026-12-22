@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"motel/internal/config"
@@ -52,8 +53,8 @@ func main() {
 		}
 		payload, _ := json.Marshal(map[string]any{
 			"action":         "activator_list",
-			"auth_hash":      crypto.DeriveAuthHash(req.SyncPassphrase),
-			"activator_hash": deriveActivatorHash(req.ActivatorPass),
+			"auth_hash":      crypto.DeriveAuthHash(strings.TrimSpace(req.SyncPassphrase)),
+			"activator_hash": deriveActivatorHash(strings.TrimSpace(req.ActivatorPass)),
 		})
 		relayPost(w, client, req.SyncURL, payload)
 	})
@@ -72,8 +73,8 @@ func main() {
 		}
 		payload, _ := json.Marshal(map[string]any{
 			"action":           "activator_set_status",
-			"auth_hash":        crypto.DeriveAuthHash(req.SyncPassphrase),
-			"activator_hash":   deriveActivatorHash(req.ActivatorPass),
+			"auth_hash":        crypto.DeriveAuthHash(strings.TrimSpace(req.SyncPassphrase)),
+			"activator_hash":   deriveActivatorHash(strings.TrimSpace(req.ActivatorPass)),
 			"target_device_id": req.TargetDeviceID,
 			"status":           req.Status,
 		})
