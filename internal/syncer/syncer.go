@@ -102,7 +102,7 @@ func (s *Syncer) Start(ctx context.Context) {
 		var debounce *time.Timer
 		var debounceC <-chan time.Time
 
-		ticker := time.NewTicker(10 * time.Second)
+		ticker := time.NewTicker(60 * time.Second)
 		defer ticker.Stop()
 
 		var lastTick time.Time
@@ -160,15 +160,15 @@ func (s *Syncer) MarkDirty() {
 	}
 }
 
-// IntervalSec returns the configured sync interval in seconds (0 = manual).
+// IntervalSec returns the configured sync interval in seconds (default 86400 = once per day; 0 = manual/push-only).
 func (s *Syncer) IntervalSec() int {
 	raw := strings.TrimSpace(s.store.GetSetting(SettingSyncInterval))
 	if raw == "" {
-		return 20
+		return 86400
 	}
 	v, err := strconv.Atoi(raw)
 	if err != nil || v < 0 {
-		return 20
+		return 86400
 	}
 	if v > 0 && v < 10 {
 		return 10

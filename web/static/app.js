@@ -2327,7 +2327,8 @@
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const sync_url = (document.getElementById("syncUrlInput")?.value || "").trim();
-      const interval_sec = parseInt(document.getElementById("syncIntervalInput")?.value || "20", 10) || 0;
+      const rawInt = document.getElementById("syncIntervalInput")?.value;
+      const interval_sec = rawInt === "" ? 86400 : (parseInt(rawInt, 10) || 0);
       if (msgEl) {
         msgEl.className = "alert alert-info";
         msgEl.textContent = "กำลังบันทึกและทดสอบเชื่อมต่อ Cloud Sync...";
