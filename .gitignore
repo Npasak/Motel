@@ -1,0 +1,9 @@
+*.exe
+*.zip
+*.db
+*.db.enc
+*.db-wal
+*.db-shm
+*.log
+Backup/
+dist/

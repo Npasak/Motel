@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ระบบฝากนอนพระภิกษุ | หอผู้ป่วยสงฆ์อาพาธ</title>
+  <link rel="icon" href="/static/favicon.ico">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <!-- 5-Layer True Depth Animated Photo Scene -->
+  <div class="scene-bg" aria-hidden="true">
+    <div class="scene-layer l1-sky"></div>
+    <div class="scene-layer l1-fx">
+      <div class="sun-glow-real"></div>
+      <img class="real-cloud rc1" src="/static/layers/cloud1.png" alt="">
+      <img class="real-cloud rc3" src="/static/layers/cloud3.png" alt="">
+      <img class="real-cloud rc4" src="/static/layers/cloud4.png" alt="">
+      <img class="real-cloud rc5" src="/static/layers/cloud5.png" alt="">
+      <img class="real-cloud rc2" src="/static/layers/cloud2.png" alt="">
+      <div class="bird-flock">
+        <svg class="bird b1" viewBox="0 0 40 20" width="28" height="14"><path class="wing" d="M2,12 Q11,2 20,10 Q29,2 38,12" fill="none" stroke="rgba(71,44,18,0.68)" stroke-width="2.2" stroke-linecap="round"/></svg>
+        <svg class="bird b2" viewBox="0 0 40 20" width="22" height="11"><path class="wing" d="M2,12 Q11,2 20,10 Q29,2 38,12" fill="none" stroke="rgba(71,44,18,0.58)" stroke-width="2.2" stroke-linecap="round"/></svg>
+        <svg class="bird b3" viewBox="0 0 40 20" width="18" height="9"><path class="wing" d="M2,12 Q11,2 20,10 Q29,2 38,12" fill="none" stroke="rgba(71,44,18,0.50)" stroke-width="2.2" stroke-linecap="round"/></svg>
+        <svg class="bird b4" viewBox="0 0 40 20" width="24" height="12"><path class="wing" d="M2,12 Q11,2 20,10 Q29,2 38,12" fill="none" stroke="rgba(71,44,18,0.62)" stroke-width="2.2" stroke-linecap="round"/></svg>
+      </div>
+    </div>
+    <div class="scene-layer l2-mountains"></div>
+    <div class="scene-layer l2-mist">
+      <div class="mist-band m1"></div>
+      <div class="mist-band m2"></div>
+    </div>
+    <div class="scene-layer l3-valley"></div>
+    <div class="scene-layer l4-trail"></div>
+    <div class="scene-layer l5-monk"></div>
+    <div class="scene-layer l5-motes">
+      <span class="mote m1"></span><span class="mote m2"></span><span class="mote m3"></span><span class="mote m4"></span>
+    </div>
+  </div>
+
+  <header class="topbar glass-bar">
+    <div class="topbar-left">
+      <div class="brand-emblem">☸</div>
+      <div>
+        <div class="brand-title">ระบบฝากนอนพระภิกษุ</div>
+        <div class="brand-sub">หอผู้ป่วยสงฆ์อาพาธ · โรงพยาบาลศรีนครินทร์</div>
+      </div>
+    </div>
+    <nav class="topbar-nav">
+      <button class="nav-tab active" data-tab="dashboard">Dashboard สถิติ</button>
+      {{if .IsSuper}}<button class="nav-tab" data-tab="patients">🔒 ทะเบียนผู้ป่วย (ความลับ)</button>{{end}}
+      <button class="nav-tab" data-tab="history">ประวัติ &amp; พิมพ์เอกสาร</button>
+      {{if .IsAdmin}}<button class="nav-tab" data-tab="settings">ตั้งค่า &amp; สำรองข้อมูล</button>{{end}}
+    </nav>
+    <div class="topbar-right">
+      <span id="syncBadge" class="user-pill" title="ซิงค์ข้อมูลอัตโนมัติระหว่างเครื่องในวงเดียวกัน">🟢 ซิงค์สด</span>
+      <span class="user-pill">เจ้าหน้าที่: <strong>{{.Username}}</strong> <span class="badge badge-active">{{.RoleLabel}}</span></span>
+      <button id="btnNewStay" class="btn btn-primary">+ รับฝากนอนใหม่</button>
+      <form method="post" action="/logout" style="display:inline;">
+        <button type="submit" class="btn btn-ghost">ออกจากระบบ</button>
+      </form>
+    </div>
+  </header>
+
+  <main class="container" data-today="{{.Today}}" data-role="{{.Role}}" data-username="{{.Username}}">
+    <!-- TAB 1: DASHBOARD -->
+    <section id="tab-dashboard" class="tab-panel active">
+      <div class="kpi-grid">
+        <div class="kpi-card glass-card kpi-teal">
+          <div class="kpi-top">
+            <span class="kpi-label">กำลังฝากนอนอยู่ตอนนี้</span>
+            <span class="kpi-icon">🛏</span>
+          </div>
+          <div class="kpi-value" id="kpiActive">0</div>
+          <div class="kpi-foot">สถานะ ACTIVE ในหอสงฆ์</div>
+        </div>
+        <div class="kpi-card glass-card kpi-blue">
+          <div class="kpi-top">
+            <span class="kpi-label">เข้าพักวันนี้</span>
+            <span class="kpi-icon">📥</span>
+          </div>
+          <div class="kpi-value" id="kpiCheckinToday">0</div>
+          <div class="kpi-foot">วันที่ {{.TodayThai}}</div>
+        </div>
+        <div class="kpi-card glass-card kpi-amber">
+          <div class="kpi-top">
+            <span class="kpi-label">กำหนดจะออกวันนี้</span>
+            <span class="kpi-icon">📅</span>
+          </div>
+          <div class="kpi-value" id="kpiCheckoutToday">0</div>
+          <div class="kpi-foot">รอติดตามจำหน่าย / กลับวัด</div>
+        </div>
+        <div class="kpi-card glass-card kpi-red">
+          <div class="kpi-top">
+            <span class="kpi-label">เลยกำหนดจะออก</span>
+            <span class="kpi-icon">⏰</span>
+          </div>
+          <div class="kpi-value" id="kpiOverdue">0</div>
+          <div class="kpi-foot">ยังไม่บันทึกออกจริง</div>
+        </div>
+      </div>
+
+      <!-- Quick Report & Print Bar on First Page (Dashboard) -->
+      <div class="card glass-card">
+        <div class="card-head row-between" style="margin-bottom:10px;">
+          <div>
+            <h2>สรุปสถิติ &amp; พิมพ์รายงาน (A4)</h2>
+            <p class="muted">เลือกช่วงเวลา รายเดือน รายไตรมาส หรือรายปี (พ.ศ.) เพื่อดู Infographic ในแอปหรือสั่งพิมพ์ A4</p>
+          </div>
+          <div class="toolbar">
+            <button type="button" id="btnPreviewReport" class="btn btn-secondary">📊 ดูสรุปสถิติ</button>
+            <button type="button" id="btnPrintReport" class="btn btn-primary">🖨 พิมพ์รายงานสถิติ (A4)</button>
+          </div>
+        </div>
+        <div class="filter-bar" style="margin-bottom:0;">
+          <select id="repMode">
+            <option value="month">รายเดือน</option>
+            <option value="quarter">รายไตรมาส</option>
+            <option value="year">รายปี</option>
+            <option value="custom">กำหนดช่วงเวลาเอง</option>
+          </select>
+          <select id="repMonth" class="rep-ctrl rep-month">
+            <option value="01">มกราคม</option><option value="02">กุมภาพันธ์</option>
+            <option value="03">มีนาคม</option><option value="04">เมษายน</option>
+            <option value="05">พฤษภาคม</option><option value="06">มิถุนายน</option>
+            <option value="07">กรกฎาคม</option><option value="08">สิงหาคม</option>
+            <option value="09">กันยายน</option><option value="10">ตุลาคม</option>
+            <option value="11">พฤศจิกายน</option><option value="12">ธันวาคม</option>
+          </select>
+          <select id="repQuarter" class="rep-ctrl rep-quarter hidden">
+            <option value="1">ไตรมาส 1 (ม.ค. - มี.ค.)</option>
+            <option value="2">ไตรมาส 2 (เม.ย. - มิ.ย.)</option>
+            <option value="3">ไตรมาส 3 (ก.ค. - ก.ย.)</option>
+            <option value="4">ไตรมาส 4 (ต.ค. - ธ.ค.)</option>
+          </select>
+          <input type="number" id="repYear" class="rep-ctrl rep-year" style="width:115px;" min="2560" max="2650" title="ปี พ.ศ.">
+          <input type="text" id="repFrom" class="rep-ctrl rep-custom be-date-input hidden" placeholder="ตั้งแต่วันที่ (พ.ศ.)" autocomplete="off">
+          <input type="text" id="repTo" class="rep-ctrl rep-custom be-date-input hidden" placeholder="ถึงวันที่ (พ.ศ.)" autocomplete="off">
+        </div>
+      </div>
+
+      <!-- Infographic Charts Grid -->
+      <div class="infographic-grid">
+        <div class="card glass-card">
+          <div class="card-head">
+            <h2>สัดส่วนประเภทผู้ป่วย (Infographic)</h2>
+            <p class="muted">ผู้กำลังฝากนอนแยกตามกลุ่ม</p>
+          </div>
+          <div id="donutChartWrap" class="donut-wrap"></div>
+        </div>
+
+        <div class="card glass-card">
+          <div class="card-head">
+            <h2>สถิติเหตุผล ("ฝากนอนเพื่อรออะไร")</h2>
+            <p class="muted">จำแนกตามภารกิจการรักษา</p>
+          </div>
+          <div id="breakdownReason" class="breakdown-list"></div>
+        </div>
+
+        <div class="card glass-card">
+          <div class="card-head">
+            <h2>แนวโน้มรับเข้า - ออก 7 วันล่าสุด</h2>
+            <p class="muted">เปรียบเทียบยอดเข้าพัก vs ออกจริงรายวัน</p>
+          </div>
+          <div id="trendChartWrap" class="trend-wrap"></div>
+        </div>
+      </div>
+
+      <div class="card glass-card">
+        <div class="card-head row-between">
+          <div>
+            <h2>รายชื่อผู้กำลังฝากนอนอยู่ปัจจุบัน</h2>
+            <p class="muted">พิมพ์ใบยืนยันเข้าพัก, พิมพ์ใบติดหน้าพัสดุ A4, แก้ไข หรือบันทึก Check-out</p>
+          </div>
+          <div class="toolbar">
+            <input type="search" id="activeSearch" class="input-sm" placeholder="ค้นหา HN / ชื่อ / วัด / จังหวัด / Tel...">
+            <button id="btnRefreshDashboard" class="btn btn-ghost">รีเฟรช</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>รูป / HN</th>
+                <th>ชื่อ-สกุล (อายุ)</th>
+                <th>วัด / ที่อยู่ / Tel</th>
+                <th>เตียง</th>
+                <th>ประเภทผู้ป่วย</th>
+                <th>ฝากนอนเพื่อรอ</th>
+                <th>เข้าพัก / จะออก</th>
+                <th>จัดการ &amp; พิมพ์</th>
+              </tr>
+            </thead>
+            <tbody id="activeStaysBody"></tbody>
+          </table>
+        </div>
+        <div id="activeMoreBar" class="table-more-bar hidden">
+          <span id="activeMoreCount" class="muted"></span>
+          <button type="button" id="btnLoadMoreActive" class="btn btn-secondary btn-xs">รายชื่อเพิ่มเติม +</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 1.5: CONFIDENTIAL PATIENT REGISTRY & DOCUMENT VAULT (Super User / Admin) -->
+    {{if .IsSuper}}
+    <section id="tab-patients" class="tab-panel">
+      <div class="card glass-card">
+        <div class="card-head row-between">
+          <div>
+            <h2>ทะเบียนข้อมูลผู้ป่วย &amp; แฟ้มเอกสารลับ</h2>
+            <p class="muted">เก็บรักษา ใบสุทธิ, ภาพถ่าย, บัตรประชาชน และเอกสารใบส่ง (PDF, JPG)</p>
+          </div>
+        </div>
+
+        <div id="vaultPanel">
+          <div class="filter-bar">
+            <input type="search" id="vaultSearch" class="input-sm" placeholder="ค้นหา HN / ชื่อ-สกุล / เลขบัตร ปชช. / วัด / เบอร์โทร...">
+            <button type="button" id="btnVaultRefresh" class="btn btn-secondary">ค้นหา / รีเฟรช</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>รูป / HN</th>
+                  <th>ชื่อ-สกุล (อายุ)</th>
+                  <th>เลขบัตร ปชช. / Passport</th>
+                  <th>วัด / ที่อยู่ / Tel</th>
+                  <th>เอกสารลับ</th>
+                  <th>จัดการ</th>
+                </tr>
+              </thead>
+              <tbody id="vaultPatientsBody"></tbody>
+            </table>
+          </div>
+          <div id="vaultMoreBar" class="table-more-bar hidden">
+            <span id="vaultMoreCount" class="muted"></span>
+            <button type="button" id="btnLoadMoreVault" class="btn btn-secondary btn-xs">รายชื่อเพิ่มเติม +</button>
+          </div>
+        </div>
+      </div>
+    </section>
+    {{end}}
+
+    <!-- TAB 2: HISTORY & REPORTS -->
+    <section id="tab-history" class="tab-panel">
+      <div class="card glass-card">
+        <div class="card-head row-between">
+          <div>
+            <h2>ประวัติการฝากนอนทั้งหมด &amp; พิมพ์เอกสาร</h2>
+            <p class="muted">ค้นหาย้อนหลัง พิมพ์ใบยืนยัน และใบปะหน้าพัสดุ A4</p>
+          </div>
+        </div>
+
+        <div class="filter-bar">
+          <input type="search" id="histQuery" placeholder="ค้นหา HN / บัตร ปชช. / ชื่อ / วัด / Tel">
+          <select id="histStatus">
+            <option value="ALL">ทุกสถานะ</option>
+            <option value="ACTIVE">กำลังพัก (ACTIVE)</option>
+            <option value="CHECKED_OUT">ออกแล้ว (CHECKED_OUT)</option>
+            <option value="CANCELLED">ยกเลิก (CANCELLED)</option>
+          </select>
+          <select id="histType">
+            <option value="">ทุกประเภทผู้ป่วย</option>
+          </select>
+          <select id="histReason">
+            <option value="">ทุกเหตุผล</option>
+          </select>
+          <input type="text" id="histFrom" class="be-date-input" placeholder="เข้าพักตั้งแต่ (พ.ศ.)" autocomplete="off">
+          <input type="text" id="histTo" class="be-date-input" placeholder="ถึงวันที่ (พ.ศ.)" autocomplete="off">
+          <button id="btnFilterHistory" class="btn btn-secondary">ค้นหา</button>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>HN</th>
+                <th>ชื่อ-สกุล</th>
+                <th>วัด / ที่อยู่ / Tel</th>
+                <th>ประเภท</th>
+                <th>ฝากนอนเพื่อรอ</th>
+                <th>เข้าพัก</th>
+                <th>จะออก / ออกจริง</th>
+                <th>สถานะ</th>
+                <th>จัดการ &amp; พิมพ์</th>
+              </tr>
+            </thead>
+            <tbody id="historyStaysBody"></tbody>
+          </table>
+        </div>
+        <div id="historyMoreBar" class="table-more-bar hidden">
+          <span id="historyMoreCount" class="muted"></span>
+          <button type="button" id="btnLoadMoreHistory" class="btn btn-secondary btn-xs">รายชื่อเพิ่มเติม +</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: SETTINGS & USER MANAGEMENT (Admin Only) -->
+    {{if .IsAdmin}}
+    <section id="tab-settings" class="tab-panel">
+      <!-- User & Role Management -->
+      <div class="card glass-card">
+        <div class="card-head">
+          <h2>จัดการผู้ใช้งานและสิทธิ์ (User / Super User / Admin)</h2>
+          <p class="muted">
+            <strong>User:</strong> รับฝากนอน, ดูสถิติ, พิมพ์รายงาน/ใบยืนยัน/ใบพัสดุ ·
+            <strong>Super User:</strong> + จัดการทะเบียนข้อมูลผู้ป่วย ·
+            <strong>Admin:</strong> + สำรองข้อมูลและจัดการผู้ใช้
+          </p>
+        </div>
+        <form id="formAddUser" class="filter-bar">
+          <input type="text" id="uUsername" placeholder="Username (รหัสพนักงาน)" required autocomplete="off">
+          <input type="text" id="uDisplayName" placeholder="ชื่อ-สกุล / ตำแหน่ง" autocomplete="off">
+          <select id="uRole">
+            <option value="user">User</option>
+            <option value="super">Super User</option>
+            <option value="admin">Admin</option>
+          </select>
+          <input type="password" id="uLocalPass" placeholder="รหัสผ่านเฉพาะระบบ (เว้นว่างถ้าใช้รหัส รพ.)" autocomplete="new-password" style="min-width:230px;">
+          <button type="submit" class="btn btn-primary">+ เพิ่ม / อัปเดตผู้ใช้</button>
+        </form>
+        <div id="userStatusMsg" class="alert hidden"></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Username</th>
+                <th>ชื่อ-สกุล / หมายเหตุ</th>
+                <th>ประเภทบัญชี</th>
+                <th>สิทธิ์การใช้งาน</th>
+                <th>จัดการ</th>
+              </tr>
+            </thead>
+            <tbody id="usersListBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="infographic-grid">
+        <div class="card glass-card">
+          <div class="card-head">
+            <h2>ตัวเลือก: คำนำหน้า / สมณศักดิ์</h2>
+          </div>
+          <form id="formAddPrefix" class="inline-form">
+            <input type="text" id="newPrefixLabel" placeholder="เพิ่มคำนำหน้า/สมณศักดิ์..." required>
+            <button type="submit" class="btn btn-primary">เพิ่ม</button>
+          </form>
+          <ul id="optPrefixList" class="option-list"></ul>
+        </div>
+
+        <div class="card glass-card">
+          <div class="card-head">
+            <h2>ตัวเลือก: ประเภทผู้ป่วย</h2>
+          </div>
+          <form id="formAddType" class="inline-form">
+            <input type="text" id="newTypeLabel" placeholder="เพิ่มประเภทผู้ป่วยใหม่..." required>
+            <button type="submit" class="btn btn-primary">เพิ่ม</button>
+          </form>
+          <ul id="optTypeList" class="option-list"></ul>
+        </div>
+
+        <div class="card glass-card">
+          <div class="card-head">
+            <h2>ตัวเลือก: ฝากนอนเพื่อรออะไร</h2>
+          </div>
+          <form id="formAddReason" class="inline-form">
+            <input type="text" id="newReasonLabel" placeholder="เพิ่มเหตุผลใหม่..." required>
+            <button type="submit" class="btn btn-primary">เพิ่ม</button>
+          </form>
+          <ul id="optReasonList" class="option-list"></ul>
+        </div>
+      </div>
+
+      <div class="card glass-card">
+        <div class="card-head row-between">
+          <div>
+            <h2>ศูนย์สำรองและกู้คืนฐานข้อมูล</h2>
+            <p class="muted">จัดการสำรอง กู้คืน และนำออกข้อมูล</p>
+          </div>
+          <div class="toolbar">
+            <button type="button" id="btnCreateBackup" class="btn btn-primary">+ สำรองข้อมูล</button>
+          </div>
+        </div>
+
+        <div id="bkStatusMsg" class="alert hidden"></div>
+
+        <div id="bkPanel">
+          <div class="addr-box" style="margin-top:10px;">
+            <div class="addr-head">นำข้อมูลออก (Export) และนำเข้าจากไฟล์ (.enc / .db)</div>
+            <div class="inline-form" style="margin-bottom:10px;">
+              <button type="button" id="btnBackupExportCSV" class="btn btn-primary btn-xs">Export CSV (Excel)</button>
+              <button type="button" id="btnBackupExportJSON" class="btn btn-secondary btn-xs">Export JSON</button>
+            </div>
+            <div class="inline-form">
+              <input type="file" id="bkUploadFile" accept=".enc,.db">
+              <button type="button" id="btnUploadInsert" class="btn btn-secondary btn-xs">นำเข้าแบบเพิ่มข้อมูล (Insert)</button>
+              <button type="button" id="btnUploadReplace" class="btn btn-danger btn-xs">นำเข้าแบบทดแทนข้อมูลเดิม (Replace)</button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ชื่อไฟล์ใน Folder Backup</th>
+                  <th>ขนาด</th>
+                  <th>วันที่สร้าง</th>
+                  <th>จัดการ / กู้คืน</th>
+                </tr>
+              </thead>
+              <tbody id="bkFileListBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card glass-card">
+        <div class="card-head row-between">
+          <div>
+            <h2>ตั้งค่าพักหน้าจอ (Ambient Screensaver)</h2>
+            <p class="muted">เมื่อไม่มีการใช้งานตามเวลาที่กำหนด หน้าต่างทั้งหมดจะซ่อนออกอัตโนมัติเพื่อแสดงภาพพื้นหลังเต็มจอ (ใส่ 0 เพื่อปิด)</p>
+          </div>
+          <form id="formIdleSetting" class="inline-form">
+            <input type="number" id="idleMinutesInput" step="0.5" min="0" max="60" style="width:110px;" value="0.5">
+            <span>นาที</span>
+            <button type="submit" class="btn btn-primary btn-xs">บันทึกเวลาพักหน้าจอ</button>
+          </form>
+        </div>
+      </div>
+    </section>
+    {{end}}
+  </main>
+
+  <!-- MODAL: PATIENT CONFIDENTIAL DOCUMENT VAULT -->
+  <div id="patientVaultModal" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-dialog" style="max-width:860px;">
+      <div class="modal-head">
+        <div>
+          <h2 id="pvTitle">แฟ้มเอกสารลับผู้ป่วย</h2>
+          <div id="pvSub" class="muted"></div>
+        </div>
+        <button type="button" id="btnClosePvModal" class="btn-icon">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="pvProfileCard" class="his-lookup-box" style="display:flex; gap:14px; align-items:center; flex-wrap:wrap;"></div>
+
+        <form id="formUploadDoc" class="addr-box">
+          <div class="addr-head">แนบเอกสารลับใหม่ (PDF, JPG, PNG)</div>
+          <div class="form-grid" style="margin-bottom:8px;">
+            <label class="field">
+              <span>ประเภทเอกสาร</span>
+              <select id="docTypeSelect" required>
+                <option value="ใบสุทธิ">ใบสุทธิ</option>
+                <option value="ภาพถ่าย">ภาพถ่าย</option>
+                <option value="บัตรประชาชน">บัตรประชาชน</option>
+                <option value="เอกสารใบส่ง">เอกสารใบส่ง</option>
+                <option value="เอกสารอื่น ๆ">เอกสารอื่น ๆ</option>
+              </select>
+            </label>
+            <label class="field span-2">
+              <span>หมายเหตุ / คำอธิบาย</span>
+              <input type="text" id="docNoteInput" placeholder="เช่น ใบส่งตัว รพ.อำเภอ / สำเนาใบสุทธิหน้าแรก">
+            </label>
+          </div>
+          <div class="inline-form">
+            <input type="file" id="docFileInput" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required>
+            <button type="submit" class="btn btn-primary btn-xs">+ อัปโหลดเอกสารลับ</button>
+          </div>
+          <div id="pvUploadMsg" class="hint" style="margin-top:6px;"></div>
+        </form>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ประเภท</th>
+                <th>ชื่อไฟล์</th>
+                <th>หมายเหตุ</th>
+                <th>วันที่แนบ</th>
+                <th>จัดการ</th>
+              </tr>
+            </thead>
+            <tbody id="pvDocsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: IN-APP DOCUMENT PREVIEW (PDF / IMAGE) -->
+  <div id="docPreviewModal" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-dialog print-modal-dialog">
+      <div class="modal-head">
+        <h2 id="docPreviewTitle">ดูเอกสารลับ</h2>
+        <div class="toolbar">
+          <button type="button" id="btnDocDownload" class="btn btn-secondary btn-xs">ดาวน์โหลด</button>
+          <button type="button" id="btnCloseDocPreview" class="btn btn-ghost btn-xs">ปิด</button>
+        </div>
+      </div>
+      <div id="docPreviewBody" style="flex:1; display:flex; align-items:center; justify-content:center; background:#1e293b; overflow:auto;"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: IN-APP CONFIRMATION -->
+  <div id="confirmModal" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-dialog" style="max-width:440px;">
+      <div class="modal-head">
+        <h2 id="confirmTitle">ยืนยันการทำรายการ</h2>
+        <button type="button" id="btnConfirmClose" class="btn-icon">&times;</button>
+      </div>
+      <div class="modal-body" style="text-align:center; padding:22px 20px;">
+        <div id="confirmIcon" style="font-size:36px; margin-bottom:10px;">🗑️</div>
+        <p id="confirmMessage" style="margin:0; font-size:15px; line-height:1.6; color:#1e293b;"></p>
+      </div>
+      <div class="modal-foot" style="padding:12px 18px;">
+        <button type="button" id="btnConfirmCancel" class="btn btn-ghost">ยกเลิก</button>
+        <button type="button" id="btnConfirmOK" class="btn btn-danger">ยืนยัน</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastBox" class="toast-box hidden"></div>
+  <div class="idle-hint">ขยับเมาส์หรือกดปุ่มใด ๆ เพื่อกลับเข้าใช้งาน</div>
+
+  <!-- MODAL: IN-APP PRINT PREVIEW -->
+  <div id="printModal" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-dialog print-modal-dialog">
+      <div class="modal-head">
+        <h2 id="printModalTitle">ตัวอย่างก่อนพิมพ์ (A4)</h2>
+        <div class="toolbar">
+          <button type="button" id="btnDoPrint" class="btn btn-primary btn-xs">🖨 สั่งพิมพ์</button>
+          <button type="button" id="btnClosePrintModal" class="btn btn-ghost btn-xs">ปิด</button>
+        </div>
+      </div>
+      <iframe id="printFrame" class="print-iframe" title="ตัวอย่างก่อนพิมพ์"></iframe>
+    </div>
+  </div>
+
+  <!-- MODAL: IN-APP INFOGRAPHIC REPORT SUMMARY -->
+  <div id="reportModal" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-dialog" style="max-width:960px;">
+      <div class="modal-head">
+        <div>
+          <h2 id="repModalTitle">สรุปสถิติ Infographic</h2>
+          <div id="repModalSub" class="muted"></div>
+        </div>
+        <button type="button" id="btnCloseRepModal" class="btn-icon">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="kpi-grid" style="margin-bottom:14px;">
+          <div class="kpi-card kpi-teal"><div class="kpi-label">รับฝากนอนทั้งหมด</div><div class="kpi-value" id="rmTotal">0</div></div>
+          <div class="kpi-card kpi-blue"><div class="kpi-label">กำลังพักอยู่</div><div class="kpi-value" id="rmActive">0</div></div>
+          <div class="kpi-card kpi-amber"><div class="kpi-label">จำหน่าย / ออกแล้ว</div><div class="kpi-value" id="rmOut">0</div></div>
+          <div class="kpi-card kpi-red"><div class="kpi-label">วันนอนเฉลี่ย (วัน)</div><div class="kpi-value" id="rmAvg">0</div></div>
+        </div>
+        <div class="breakdown-grid">
+          <div class="card" style="margin-bottom:0;">
+            <div class="card-head"><h2>สัดส่วนตามประเภทผู้ป่วย</h2></div>
+            <div id="rmDonutWrap" class="donut-wrap"></div>
+          </div>
+          <div class="card" style="margin-bottom:0;">
+            <div class="card-head"><h2>สถิติเหตุผลการฝากนอน</h2></div>
+            <div id="rmReasonBars" class="breakdown-list"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot" style="padding:12px 18px;">
+        <button type="button" id="btnCloseRepModal2" class="btn btn-ghost">ปิด</button>
+        <button type="button" id="btnModalPrintReport" class="btn btn-primary">🖨 พิมพ์รายงานสถิติ (A4)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CREATE / EDIT STAY -->
+  <div id="stayModal" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <h2 id="modalTitle">รับฝากนอนใหม่</h2>
+        <button type="button" id="btnCloseModal" class="btn-icon">&times;</button>
+      </div>
+      <form id="stayForm" class="modal-body">
+        <input type="hidden" id="stayId">
+        <input type="hidden" id="stayVersion" value="0">
+        <input type="hidden" id="stayStatus" value="ACTIVE">
+        <input type="hidden" id="fPhotoData">
+
+        <div class="his-lookup-box">
+          <div class="field" style="flex:1;">
+            <span>เลข HN <i class="req">*</i></span>
+            <div class="inline-form">
+              <input type="text" id="fHN" required placeholder="กรอกเลข HN" autocomplete="off">
+              <button type="button" id="btnLookupHN" class="btn btn-secondary">ดึงข้อมูล HIS</button>
+            </div>
+            <small id="hnLookupHint" class="hint"></small>
+          </div>
+        </div>
+
+        <div id="activeStayWarning" class="alert alert-warn hidden"></div>
+
+        <!-- Photo + Demographics Layout -->
+        <div class="top-profile-grid">
+          <div class="photo-panel">
+            <div class="photo-preview-box">
+              <img id="photoPreviewImg" class="hidden" alt="รูปภาพผู้ป่วย">
+              <div id="photoPlaceholder" class="photo-empty">ไม่มีรูปภาพ</div>
+            </div>
+            <div class="photo-actions">
+              <label class="btn btn-secondary btn-xs" style="cursor:pointer;">
+                แทรกรูปภาพ
+                <input type="file" id="photoFileInput" accept="image/*" hidden>
+              </label>
+              <button type="button" id="btnEditPhoto" class="btn btn-ghost btn-xs hidden">ปรับแต่งรูป</button>
+              <button type="button" id="btnClearPhoto" class="btn btn-danger btn-xs hidden">ลบรูป</button>
+            </div>
+            <!-- Inline Photo Crop/Rotate/Brightness Editor -->
+            <div id="photoEditorBox" class="photo-editor hidden">
+              <canvas id="photoCanvas" width="220" height="220"></canvas>
+              <div class="editor-controls">
+                <label>ขยาย <input type="range" id="edZoom" min="0.5" max="2.5" step="0.05" value="1"></label>
+                <label>สว่าง <input type="range" id="edBright" min="70" max="140" step="2" value="100"></label>
+                <div class="inline-form" style="justify-content:center;">
+                  <button type="button" id="edRotateL" class="btn btn-ghost btn-xs">↺ หมุนซ้าย</button>
+                  <button type="button" id="edRotateR" class="btn btn-ghost btn-xs">↻ หมุนขวา</button>
+                  <button type="button" id="edApply" class="btn btn-primary btn-xs">ใช้รูปนี้</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-grid" style="flex:1; margin-bottom:0;">
+            <label class="field">
+              <span>คำนำหน้า / สมณศักดิ์</span>
+              <input type="text" id="fPrefix" list="prefixOptionsList" placeholder="เลือกหรือพิมพ์คำนำหน้า" autocomplete="off">
+              <datalist id="prefixOptionsList"></datalist>
+            </label>
+            <label class="field span-2">
+              <span>ชื่อ-สกุล (จาก HIS) <i class="req">*</i></span>
+              <input type="text" id="fFullName" required>
+            </label>
+            <label class="field">
+              <span>เลขบัตรประชาชน / Passport</span>
+              <input type="text" id="fIDCard" placeholder="13 หลัก หรือ Passport">
+            </label>
+            <label class="field">
+              <span>วันเกิด (DD-MM-YYYY พ.ศ.)</span>
+              <input type="text" id="fBirthDate" placeholder="เช่น 02-11-2526">
+            </label>
+            <label class="field">
+              <span>อายุ (คำนวณอัตโนมัติ)</span>
+              <input type="text" id="fAgeText" readonly class="readonly">
+            </label>
+            <label class="field">
+              <span>เพศ</span>
+              <select id="fGender">
+                <option value="">-- ไม่ระบุ --</option>
+                <option value="MALE">ชาย (MALE)</option>
+                <option value="FEMALE">หญิง (FEMALE)</option>
+              </select>
+            </label>
+            <label class="field span-2">
+              <span>เบอร์โทร (Tel)</span>
+              <input type="text" id="fPhone" placeholder="เบอร์พระ / ผู้ประสาน / วัด">
+            </label>
+          </div>
+        </div>
+
+        <!-- Structured Thai Address + Auto-fill -->
+        <div class="addr-box">
+          <div class="addr-head">
+            <span>ที่อยู่ / วัด (Auto-fill จากชื่อวัด, ตำบล, อำเภอ, จังหวัด หรือรหัสไปรษณีย์)</span>
+          </div>
+          <div class="addr-suggest-wrap">
+            <input type="search" id="addrAutoInput" placeholder="พิมพ์ค้นหาเพื่อ Auto-fill เช่น วัดป่า, ในเมือง, ขอนแก่น, 40000...">
+            <div id="addrSuggestDropdown" class="suggest-dropdown hidden"></div>
+          </div>
+          <div class="form-grid" style="margin-top:10px; margin-bottom:0;">
+            <label class="field span-2">
+              <span>ชื่อวัด / บ้านเลขที่</span>
+              <input type="text" id="fTempleName" placeholder="เช่น วัดป่า..." autocomplete="off">
+            </label>
+            <label class="field">
+              <span>ตำบล / แขวง</span>
+              <input type="text" id="fTambon" placeholder="เช่น ในเมือง">
+            </label>
+            <label class="field">
+              <span>อำเภอ / เขต</span>
+              <input type="text" id="fAmphoe" placeholder="เช่น เมืองขอนแก่น">
+            </label>
+            <label class="field">
+              <span>จังหวัด</span>
+              <input type="text" id="fProvince" placeholder="เช่น ขอนแก่น">
+            </label>
+            <label class="field">
+              <span>รหัสไปรษณีย์</span>
+              <input type="text" id="fZipcode" maxlength="10" placeholder="เช่น 40000">
+            </label>
+          </div>
+        </div>
+
+        <!-- Stay Details -->
+        <div class="form-grid">
+          <label class="field">
+            <span>เข้าพักวันที่ (พ.ศ.) <i class="req">*</i></span>
+            <input type="text" id="fCheckin" class="be-date-input" required placeholder="วว-ดด-พ.ศ." autocomplete="off">
+          </label>
+          <label class="field">
+            <span>จะออกวันที่ (พ.ศ.)</span>
+            <input type="text" id="fPlannedCheckout" class="be-date-input" placeholder="วว-ดด-พ.ศ." autocomplete="off">
+          </label>
+          <label class="field">
+            <span>เตียง / โซน</span>
+            <input type="text" id="fBedNo" placeholder="เช่น เตียง 3 / ห้องรับรอง">
+          </label>
+          <label class="field">
+            <span>เป็นผู้ป่วยประเภทไหน <i class="req">*</i></span>
+            <select id="fPatientType" required></select>
+          </label>
+          <label class="field span-2">
+            <span>ฝากนอนเพื่อรออะไร <i class="req">*</i></span>
+            <select id="fStayReason" required></select>
+          </label>
+          <label class="field span-3">
+            <span>รายละเอียดเพิ่มเติม / หมายเหตุ</span>
+            <input type="text" id="fStayDetail" placeholder="เช่น นัดคลินิกศัลยกรรม 09.00 น. / รอญาติมารับ">
+          </label>
+        </div>
+
+        <div id="formError" class="alert alert-error hidden"></div>
+
+        <div class="modal-foot">
+          <button type="button" id="btnDeleteStay" class="btn btn-danger hidden" style="margin-right:auto;">ลบรายการนี้ (Delete)</button>
+          <button type="button" id="btnCancelModal" class="btn btn-ghost">ยกเลิก</button>
+          <button type="submit" class="btn btn-primary">บันทึกข้อมูลฝากนอน</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

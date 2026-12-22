@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>เข้าสู่ระบบ | ระบบฝากนอนพระภิกษุ (หอสงฆ์อาพาธ)</title>
+  <link rel="icon" href="/static/favicon.ico">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="login-body">
+  <!-- 5-Layer True Depth Animated Photo Scene -->
+  <div class="scene-bg" aria-hidden="true">
+    <div class="scene-layer l1-sky"></div>
+    <div class="scene-layer l1-fx">
+      <div class="sun-glow-real"></div>
+      <img class="real-cloud rc1" src="/static/layers/cloud1.png" alt="">
+      <img class="real-cloud rc3" src="/static/layers/cloud3.png" alt="">
+      <img class="real-cloud rc4" src="/static/layers/cloud4.png" alt="">
+      <img class="real-cloud rc5" src="/static/layers/cloud5.png" alt="">
+      <img class="real-cloud rc2" src="/static/layers/cloud2.png" alt="">
+      <div class="bird-flock">
+        <svg class="bird b1" viewBox="0 0 40 20" width="28" height="14"><path class="wing" d="M2,12 Q11,2 20,10 Q29,2 38,12" fill="none" stroke="rgba(71,44,18,0.68)" stroke-width="2.2" stroke-linecap="round"/></svg>
+        <svg class="bird b2" viewBox="0 0 40 20" width="22" height="11"><path class="wing" d="M2,12 Q11,2 20,10 Q29,2 38,12" fill="none" stroke="rgba(71,44,18,0.58)" stroke-width="2.2" stroke-linecap="round"/></svg>
+        <svg class="bird b3" viewBox="0 0 40 20" width="18" height="9"><path class="wing" d="M2,12 Q11,2 20,10 Q29,2 38,12" fill="none" stroke="rgba(71,44,18,0.50)" stroke-width="2.2" stroke-linecap="round"/></svg>
+        <svg class="bird b4" viewBox="0 0 40 20" width="24" height="12"><path class="wing" d="M2,12 Q11,2 20,10 Q29,2 38,12" fill="none" stroke="rgba(71,44,18,0.62)" stroke-width="2.2" stroke-linecap="round"/></svg>
+      </div>
+    </div>
+    <div class="scene-layer l2-mountains"></div>
+    <div class="scene-layer l2-mist">
+      <div class="mist-band m1"></div>
+      <div class="mist-band m2"></div>
+    </div>
+    <div class="scene-layer l3-valley"></div>
+    <div class="scene-layer l4-trail"></div>
+    <div class="scene-layer l5-monk"></div>
+    <div class="scene-layer l5-motes">
+      <span class="mote m1"></span><span class="mote m2"></span><span class="mote m3"></span><span class="mote m4"></span>
+    </div>
+  </div>
+
+  <div class="login-card glass-card">
+    <div class="login-badge">หอผู้ป่วยสงฆ์อาพาธ · รพ.ศรีนครินทร์</div>
+    <h1>ระบบฝากนอนพระภิกษุ</h1>
+    <p class="login-sub">กรุณาเข้าสู่ระบบเพื่อใช้งาน</p>
+
+    {{if .Error}}
+      <div class="alert alert-error">{{.Error}}</div>
+    {{end}}
+
+    <form method="post" action="/login" class="login-form">
+      <label class="field">
+        <span>รหัสผู้ใช้งาน (Username)</span>
+        <input type="text" name="username" value="{{.Username}}" required autofocus autocomplete="username" placeholder="รหัสผู้ใช้งาน">
+      </label>
+      <label class="field">
+        <span>รหัสผ่าน (Password)</span>
+        <input type="password" name="password" required autocomplete="current-password" placeholder="รหัสผ่าน">
+      </label>
+      <button type="submit" class="btn btn-primary btn-full">เข้าสู่ระบบ</button>
+    </form>
+
+    <div class="login-foot">
+      หอผู้ป่วยสงฆ์อาพาธ · โรงพยาบาลศรีนครินทร์
+    </div>
+  </div>
+</body>
+</html>

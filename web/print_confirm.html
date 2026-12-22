@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <title>ใบยืนยันการเข้าพัก | หอผู้ป่วยสงฆ์อาพาธ</title>
+  <style>
+    @page { size: A4 portrait; margin: 14mm; }
+    * { box-sizing: border-box; }
+    body { font-family: "Sarabun", "Tahoma", sans-serif; color: #0f172a; margin: 0; background: #f1f5f9; }
+    .toolbar { max-width: 210mm; margin: 14px auto; display: flex; justify-content: flex-end; gap: 8px; }
+    .btn { padding: 8px 16px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; cursor: pointer; font-size: 14px; font-weight: 600; }
+    .btn-print { background: #0f766e; color: #fff; border-color: #0f766e; }
+    .sheet {
+      width: 210mm; min-height: 270mm; margin: 0 auto 24px; background: #fff; padding: 16mm;
+      box-shadow: 0 8px 25px rgba(0,0,0,0.08);
+    }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0f766e; padding-bottom: 10px; margin-bottom: 16px; }
+    .header h1 { margin: 0 0 4px; font-size: 21px; color: #0f766e; }
+    .header p { margin: 0; font-size: 13.5px; color: #475569; }
+    .doc-no { text-align: right; font-size: 13px; }
+    .profile-row { display: flex; gap: 16px; margin-bottom: 18px; align-items: flex-start; }
+    .photo-box { width: 34mm; height: 42mm; border: 1px solid #cbd5e1; border-radius: 6px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: #f8fafc; flex-shrink: 0; }
+    .photo-box img { width: 100%; height: 100%; object-fit: cover; }
+    .info-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .info-table th, .info-table td { padding: 7px 10px; border: 1px solid #cbd5e1; text-align: left; }
+    .info-table th { width: 32%; background: #f8fafc; color: #334155; }
+    .section-title { font-size: 15px; font-weight: 700; color: #0f766e; margin: 16px 0 8px; }
+    .sign-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; margin-top: 38px; text-align: center; font-size: 13.5px; }
+    .sign-line { border-top: 1px dotted #475569; margin: 38px 24px 6px; padding-top: 6px; }
+    @media print {
+      body { background: #fff; }
+      .toolbar { display: none; }
+      .sheet { box-shadow: none; margin: 0; width: 100%; min-height: auto; padding: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar" id="innerToolbar">
+    <button class="btn" onclick="window.close()">ปิดหน้านี้</button>
+    <button class="btn btn-print" onclick="window.print()">สั่งพิมพ์ (Print)</button>
+  </div>
+  <script>
+    if (new URLSearchParams(location.search).get("embed") === "1") {
+      document.getElementById("innerToolbar").style.display = "none";
+    }
+  </script>
+
+  <div class="sheet">
+    <div class="header">
+      <div>
+        <h1>ใบยืนยันการเข้าพัก หอผู้ป่วยสงฆ์อาพาธ</h1>
+        <p>โรงพยาบาลศรีนครินทร์ คณะแพทยศาสตร์ มหาวิทยาลัยขอนแก่น</p>
+      </div>
+      <div class="doc-no">
+        <div><strong>เลขที่เอกสาร:</strong> #{{.Stay.ID}}</div>
+        <div><strong>พิมพ์เมื่อ:</strong> {{.PrintedAt}}</div>
+      </div>
+    </div>
+
+    <div class="profile-row">
+      <div class="photo-box">
+        {{if .Stay.PhotoData}}
+          <img src="{{.PhotoURL}}" alt="รูปผู้ป่วย">
+        {{else}}
+          <span style="font-size:12px;color:#94a3b8;">ไม่มีรูปภาพ</span>
+        {{end}}
+      </div>
+      <table class="info-table">
+        <tr><th>เลขประจำตัวผู้ป่วย (HN)</th><td><strong>{{.Stay.HN}}</strong></td></tr>
+        <tr><th>เลขบัตรประชาชน / Passport</th><td>{{if .Stay.IDCard}}{{.Stay.IDCard}}{{else}}-{{end}}</td></tr>
+        <tr><th>สมณศักดิ์ / ชื่อ-สกุล</th><td><strong>{{.DisplayName}}</strong></td></tr>
+        <tr><th>วันเกิด (พ.ศ.) / อายุ</th><td>{{if .BirthDateThai}}{{.BirthDateThai}}{{else}}-{{end}} {{if .AgeText}}({{.AgeText}}){{end}}</td></tr>
+        <tr><th>เบอร์โทรติดต่อ</th><td>{{if .Stay.Phone}}{{.Stay.Phone}}{{else}}-{{end}}</td></tr>
+      </table>
+    </div>
+
+    <div class="section-title">ข้อมูลที่อยู่ / วัดต้นสังกัด</div>
+    <table class="info-table">
+      <tr><th>วัด / ที่อยู่</th><td>{{if .Stay.Address}}{{.Stay.Address}}{{else}}-{{end}}</td></tr>
+    </table>
+
+    <div class="section-title">รายละเอียดการเข้าพัก</div>
+    <table class="info-table">
+      <tr><th>ประเภทผู้ป่วย</th><td>{{.Stay.PatientType}}</td></tr>
+      <tr><th>ฝากนอนเพื่อรอ</th><td>{{.Stay.StayReason}}</td></tr>
+      <tr><th>รายละเอียดเพิ่มเติม</th><td>{{if .Stay.StayDetail}}{{.Stay.StayDetail}}{{else}}-{{end}}</td></tr>
+      <tr><th>เตียง / โซนที่พัก</th><td>{{if .Stay.BedNo}}{{.Stay.BedNo}}{{else}}-{{end}}</td></tr>
+      <tr><th>เข้าพักวันที่</th><td><strong>{{.CheckinThai}}</strong></td></tr>
+      <tr><th>กำหนดจะออกวันที่</th><td>{{if .PlannedOutThai}}{{.PlannedOutThai}}{{else}}-{{end}}</td></tr>
+      <tr><th>สถานะปัจจุบัน</th><td>{{.Stay.Status}}</td></tr>
+    </table>
+
+    <div class="sign-grid">
+      <div>
+        <div class="sign-line">ลงชื่อผู้เข้าพัก / ผู้ประสานงาน</div>
+        <div>(..........................................................)</div>
+      </div>
+      <div>
+        <div class="sign-line">ลงชื่อเจ้าหน้าที่ผู้รับฝากนอน</div>
+        <div>(รหัสเจ้าหน้าที่: {{.Stay.CreatedBy}})</div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
