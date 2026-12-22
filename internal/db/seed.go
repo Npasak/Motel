@@ -147,7 +147,7 @@ func (s *Store) SeedSampleData(count int) error {
 			StayReason:          reasons[r.Intn(len(reasons))],
 			StayDetail:          details[r.Intn(len(details))],
 			BedNo:               bedNo,
-			Status:              status,
+			Status:              "ACTIVE",
 			CreatedBy:           "system",
 		}
 
