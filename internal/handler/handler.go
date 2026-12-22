@@ -155,8 +155,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("DELETE /api/users/{username}", s.requireRole("admin", s.handleDeleteUser))
 
 	mux.HandleFunc("GET /api/update/status", s.requireAPIAuth(s.handleUpdateStatus))
-	mux.HandleFunc("POST /api/update/check", s.requireRole("admin", s.handleUpdateCheck))
-	mux.HandleFunc("POST /api/update/apply", s.requireRole("admin", s.handleUpdateApply))
+	mux.HandleFunc("POST /api/update/check", s.requireAPIAuth(s.handleUpdateCheck))
+	mux.HandleFunc("POST /api/update/apply", s.requireAPIAuth(s.handleUpdateApply))
 
 	mux.HandleFunc("GET /api/admin/deleted-stays", s.requireRole("admin", s.handleListDeletedStays))
 	mux.HandleFunc("POST /api/admin/deleted-stays/{id}/restore", s.requireRole("admin", s.handleRestoreDeletedStay))

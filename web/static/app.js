@@ -2014,7 +2014,9 @@
 
     if (topBtn) {
       if (st.update_available) {
-        topBtn.textContent = `⬆ มีอัปเดต ${st.latest_version}`;
+        topBtn.textContent = st.can_auto_update ? `⬆ อัปเดตเป็น ${st.latest_version}` : `⬆ มีอัปเดต ${st.latest_version}`;
+        topBtn.dataset.latest = st.latest_version || "";
+        topBtn.dataset.canAuto = st.can_auto_update ? "1" : "0";
         topBtn.classList.remove("hidden");
       } else {
         topBtn.classList.add("hidden");
@@ -2061,19 +2063,70 @@
     } catch {}
   }
 
+  async function runApplyUpdate(triggerBtn, restoreLabel) {
+    const msgEl = document.getElementById("updStatusMsg");
+    if (!confirm("ยืนยันอัปเดตโปรแกรมเป็นเวอร์ชันใหม่?\n\nระบบจะสำรองฐานข้อมูลเข้ารหัสไว้ใน Folder Backup อัตโนมัติ และรีสตาร์ตเซิร์ฟเวอร์ประมาณ 3-5 วินาที (ทุกเครื่องจะรีเฟรชอัตโนมัติ)")) {
+      return;
+    }
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.textContent = "🔄 กำลังดาวน์โหลดและติดตั้ง...";
+    }
+    if (msgEl) {
+      msgEl.className = "alert alert-info";
+      msgEl.textContent = "กำลังสำรองฐานข้อมูลและดาวน์โหลดแพ็กเกจอัปเดต กรุณาอย่าปิดโปรแกรม...";
+    }
+    showToast("🔄 กำลังสำรองฐานข้อมูลและอัปเดตโปรแกรม...");
+    try {
+      const res = await fetch("/api/update/apply", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "อัปเดตไม่สำเร็จ");
+      }
+      if (msgEl) {
+        msgEl.className = "alert alert-success";
+        msgEl.textContent = data.message || "กำลังรีสตาร์ตเซิร์ฟเวอร์...";
+      }
+      const targetVer = data.latest_version || "";
+      const waitRestart = setInterval(async () => {
+        try {
+          const ping = await fetch("/login", { cache: "no-store" });
+          if (ping.ok) {
+            clearInterval(waitRestart);
+            window.location.replace(window.location.pathname + (targetVer ? "?v=" + encodeURIComponent(targetVer) : "?_u=" + Date.now()));
+          }
+        } catch {}
+      }, 1200);
+    } catch (err) {
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+        triggerBtn.textContent = restoreLabel;
+      }
+      if (msgEl) {
+        msgEl.className = "alert alert-error";
+        msgEl.textContent = err.message || "เกิดข้อผิดพลาดในการอัปเดต";
+      } else {
+        alert(err.message || "เกิดข้อผิดพลาดในการอัปเดต");
+      }
+    }
+  }
+
   function initAutoUpdate() {
     const topBtn = document.getElementById("updateAvailableBtn");
     const checkBtn = document.getElementById("btnCheckUpdate");
     const applyBtn = document.getElementById("btnApplyUpdate");
-    const msgEl = document.getElementById("updStatusMsg");
 
     if (topBtn) {
       topBtn.addEventListener("click", () => {
+        if (topBtn.dataset.canAuto === "1") {
+          runApplyUpdate(topBtn, `⬆ อัปเดตเป็น ${topBtn.dataset.latest || "เวอร์ชันใหม่"}`);
+          return;
+        }
         const settingsTab = document.querySelector('.nav-tab[data-tab="settings"]');
         if (settingsTab) {
           settingsTab.click();
         } else {
-          alert("มีโปรแกรมเวอร์ชันใหม่ กรุณาแจ้งผู้ดูแลระบบ (Admin) เพื่ออัปเดตที่เครื่องแม่ข่าย");
+          alert(`พบเวอร์ชันใหม่ ${topBtn.dataset.latest || ""} บน GitHub (เครื่องนี้เป็นสถาปัตยกรรมที่ไม่รองรับ Auto-Update อัตโนมัติ)`);
         }
       });
     }
@@ -2089,44 +2142,8 @@
     }
 
     if (applyBtn) {
-      applyBtn.addEventListener("click", async () => {
-        if (!confirm("ยืนยันอัปเดตโปรแกรมเป็นเวอร์ชันใหม่?\n\nระบบจะสำรองฐานข้อมูลเข้ารหัสไว้ใน Folder Backup อัตโนมัติ และรีสตาร์ตเซิร์ฟเวอร์ประมาณ 3-5 วินาที (เครื่องลูกในวงแลนจะรีเฟรชอัตโนมัติ)")) {
-          return;
-        }
-        applyBtn.disabled = true;
-        applyBtn.textContent = "กำลังดาวน์โหลดและติดตั้ง...";
-        if (msgEl) {
-          msgEl.className = "alert alert-info";
-          msgEl.textContent = "กำลังสำรองฐานข้อมูลและดาวน์โหลดแพ็กเกจอัปเดต กรุณาอย่าปิดโปรแกรม...";
-        }
-        try {
-          const res = await fetch("/api/update/apply", { method: "POST" });
-          const data = await res.json();
-          if (!res.ok || !data.ok) {
-            throw new Error(data.error || "อัปเดตไม่สำเร็จ");
-          }
-          if (msgEl) {
-            msgEl.className = "alert alert-success";
-            msgEl.textContent = data.message || "กำลังรีสตาร์ตเซิร์ฟเวอร์...";
-          }
-          const targetVer = data.latest_version || "";
-          const waitRestart = setInterval(async () => {
-            try {
-              const ping = await fetch("/login", { cache: "no-store" });
-              if (ping.ok) {
-                clearInterval(waitRestart);
-                window.location.replace(window.location.pathname + (targetVer ? "?v=" + encodeURIComponent(targetVer) : "?_u=" + Date.now()));
-              }
-            } catch {}
-          }, 1200);
-        } catch (err) {
-          applyBtn.disabled = false;
-          applyBtn.textContent = "อัปเดตเป็นเวอร์ชันใหม่ทันที";
-          if (msgEl) {
-            msgEl.className = "alert alert-error";
-            msgEl.textContent = err.message || "เกิดข้อผิดพลาดในการอัปเดต";
-          }
-        }
+      applyBtn.addEventListener("click", () => {
+        runApplyUpdate(applyBtn, "อัปเดตเป็นเวอร์ชันใหม่ทันที");
       });
     }
 
