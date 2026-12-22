@@ -165,6 +165,13 @@ func TestStoreCRUDAndDashboard(t *testing.T) {
 	if u2 == nil || u2.Role != "admin" || RoleLevel(u2.Role) != 3 {
 		t.Fatalf("expected nurse01 promoted to admin, got %+v", u2)
 	}
+	if err := store.SetUserActive("localadmin", false); err != nil {
+		t.Fatalf("SetUserActive false failed: %v", err)
+	}
+	uBanned, _ := store.GetUser("localadmin")
+	if uBanned == nil || uBanned.IsActive {
+		t.Fatalf("expected localadmin to be banned, got %+v", uBanned)
+	}
 	if err := store.DeleteUser("nurse01"); err != nil {
 		t.Fatalf("DeleteUser failed: %v", err)
 	}

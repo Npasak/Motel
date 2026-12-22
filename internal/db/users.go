@@ -156,6 +156,25 @@ func (s *Store) UpdateUserRole(username, role string) error {
 	return nil
 }
 
+// SetUserActive bans (isActive=false) or unbans (isActive=true) a user.
+func (s *Store) SetUserActive(username string, isActive bool) error {
+	username = strings.TrimSpace(username)
+	activeInt := 0
+	if isActive {
+		activeInt = 1
+	}
+	res, err := s.sql.Exec(`UPDATE users SET is_active = ?, updated_at = ? WHERE username = ?`, activeInt, nowISO(), username)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return sql.ErrNoRows
+	}
+	_ = s.SyncEncrypted()
+	return nil
+}
+
 // DeleteUser removes a user from the system.
 func (s *Store) DeleteUser(username string) error {
 	username = strings.TrimSpace(username)

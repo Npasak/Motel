@@ -134,6 +134,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/users", s.requireRole("admin", s.handleListUsers))
 	mux.HandleFunc("POST /api/users", s.requireRole("admin", s.handleSaveUser))
 	mux.HandleFunc("PUT /api/users/{username}/role", s.requireRole("admin", s.handleUpdateUserRole))
+	mux.HandleFunc("PUT /api/users/{username}/status", s.requireRole("admin", s.handleSetUserStatus))
 	mux.HandleFunc("DELETE /api/users/{username}", s.requireRole("admin", s.handleDeleteUser))
 
 	return mux
@@ -211,9 +212,9 @@ func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 
 	userRec, uErr := s.store.GetUser(username)
 	if uErr == nil && userRec != nil && !userRec.IsActive {
-		w.WriteHeader(http.StatusForbidden)
+		w.WriteHeader(http.StatusUnauthorized)
 		_ = s.loginTpl.Execute(w, map[string]any{
-			"Error":    "บัญชีผู้ใช้นี้ถูกระงับการใช้งาน",
+			"Error":    "ระบบลงชื่อเข้าใช้ของคุณไม่ตรงกัน",
 			"Username": username,
 		})
 		return
@@ -1357,6 +1358,29 @@ func (s *Server) handleUpdateUserRole(w http.ResponseWriter, r *http.Request, se
 		return
 	}
 	s.sessions.UpdateRoleForUser(username, db.NormalizeRole(body.Role))
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleSetUserStatus(w http.ResponseWriter, r *http.Request, sess *his.UserSession) {
+	username := strings.TrimSpace(r.PathValue("username"))
+	var body struct {
+		IsActive bool `json:"is_active"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "รูปแบบข้อมูลไม่ถูกต้อง"})
+		return
+	}
+	if strings.EqualFold(username, sess.Username) && !body.IsActive {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "ไม่สามารถระงับบัญชีที่กำลังใช้งานอยู่ได้"})
+		return
+	}
+	if err := s.store.SetUserActive(username, body.IsActive); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	if !body.IsActive {
+		s.sessions.DeleteByUsername(username)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

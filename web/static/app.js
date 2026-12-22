@@ -1404,10 +1404,17 @@
       .map((u) => {
         const isSelf = u.username.toLowerCase() === currentUsername.toLowerCase();
         const typeLabel = u.has_local_pass ? "รหัสเฉพาะระบบ" : "รหัสโรงพยาบาล";
+        const statusBadge = u.is_active
+          ? '<span class="badge badge-active">ใช้งานปกติ</span>'
+          : '<span class="badge badge-cancel">ถูกระงับ (Ban)</span>';
+        const banBtn = u.is_active
+          ? `<button type="button" class="btn btn-amber btn-xs" onclick="window.__toggleBanUser('${esc(u.username)}', false)">ระงับ (Ban)</button>`
+          : `<button type="button" class="btn btn-secondary btn-xs" onclick="window.__toggleBanUser('${esc(u.username)}', true)">ปลดระงับ</button>`;
         return `<tr>
           <td><strong>${esc(u.username)}</strong> ${isSelf ? '<span class="badge badge-today">คุณ</span>' : ""}</td>
           <td>${esc(u.display_name || "-")}</td>
           <td><span class="badge badge-out">${typeLabel}</span></td>
+          <td>${statusBadge}</td>
           <td>
             <select onchange="window.__changeUserRole('${esc(u.username)}', this.value)" ${isSelf ? "disabled" : ""}>
               <option value="user" ${u.role === "user" ? "selected" : ""}>User</option>
@@ -1416,7 +1423,7 @@
             </select>
           </td>
           <td>
-            ${isSelf ? '<span class="muted">-</span>' : `<button type="button" class="btn btn-danger btn-xs" onclick="window.__deleteUser('${esc(u.username)}')">ลบ</button>`}
+            ${isSelf ? '<span class="muted">-</span>' : `<div class="action-group">${banBtn}<button type="button" class="btn btn-danger btn-xs" onclick="window.__deleteUser('${esc(u.username)}')">ลบ</button></div>`}
           </td>
         </tr>`;
       })
@@ -1456,6 +1463,32 @@
     } catch (err) {
       showUserMsg(err.message, true);
       await loadUsers();
+    }
+  };
+
+  window.__toggleBanUser = async (username, nextActive) => {
+    const title = nextActive ? "ยืนยันปลดระงับผู้ใช้" : "ยืนยันระงับการใช้งาน (Ban)";
+    const msg = nextActive
+      ? `ต้องการปลดระงับให้ <strong>${esc(username)}</strong> กลับมาใช้งานได้ใช่หรือไม่?`
+      : `ต้องการระงับการใช้งาน (Ban) ของ <strong>${esc(username)}</strong> ใช่หรือไม่?`;
+    const ok = await showConfirmDialog({
+      title,
+      message: msg,
+      okLabel: nextActive ? "ปลดระงับ" : "ยืนยันระงับ (Ban)",
+      okClass: nextActive ? "btn-primary" : "btn-danger",
+      icon: nextActive ? "✅" : "🚫",
+    });
+    if (!ok) return;
+    try {
+      await apiFetch(`/api/users/${encodeURIComponent(username)}/status`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_active: nextActive }),
+      });
+      await loadUsers();
+      showToast(nextActive ? `ปลดระงับ ${username} แล้ว` : `ระงับการใช้งาน ${username} แล้ว`);
+    } catch (err) {
+      showUserMsg(err.message, true);
     }
   };
 
