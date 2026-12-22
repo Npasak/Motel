@@ -1,23 +1,21 @@
 @echo off
-chcp 65001 >nul
-title Check Open Ports (Motel)
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$s = ([System.IO.File]::ReadAllLines('%~f0', [System.Text.Encoding]::UTF8) | Select-Object -Skip 7) -join \"`n\"; Invoke-Expression $s"
+title Motel - Check Open Ports
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$s = ([System.IO.File]::ReadAllLines('%~f0', [System.Text.Encoding]::UTF8) | Select-Object -Skip 6) -join \"`n\"; Invoke-Expression $s"
 echo.
 pause
 exit /b
-$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 Write-Host "============================================================" -ForegroundColor DarkCyan
-Write-Host "  ตรวจสอบ IP และ Port ที่เปิดใน Windows Firewall (ไม่ต้องใช้ Admin)" -ForegroundColor Cyan
+Write-Host "  Motel - Check LAN IP & Open Firewall Ports (No Admin)" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor DarkCyan
 Write-Host ""
 
-Write-Host "[1] IPv4 Address ของเครื่องนี้ (สำหรับให้เครื่องอื่นเชื่อมต่อ):" -ForegroundColor Cyan
+Write-Host "[1] IPv4 Address (for other PCs in LAN to connect):" -ForegroundColor Cyan
 $ips = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
   Where-Object { $_.IPAddress -ne "127.0.0.1" -and $_.IPAddress -notlike "169.254.*" }
 if ($ips) {
   $ips | ForEach-Object { Write-Host ("    - " + $_.IPAddress + " (" + $_.InterfaceAlias + ")") }
 } else {
-  Write-Host "    (ไม่พบ IPv4 เครือข่าย)" -ForegroundColor Yellow
+  Write-Host "    (No network IPv4 found)" -ForegroundColor Yellow
 }
 Write-Host ""
 
@@ -27,20 +25,20 @@ netstat -ano | Select-String "LISTENING" | ForEach-Object {
 }
 $listening = $listening | Select-Object -Unique
 
-Write-Host "[2] ตรวจสอบสิทธิ์ของ monk-stay.exe ใน Firewall:" -ForegroundColor Cyan
+Write-Host "[2] Firewall Rule for monk-stay.exe:" -ForegroundColor Cyan
 $raw = (netsh advfirewall firewall show rule name=all dir=in) -join "`n"
 $blocks = $raw -split "(?=Rule Name:)"
 $monkRules = $blocks | Where-Object {
   $_ -match "Enabled:\s+Yes" -and $_ -match "Action:\s+Allow" -and $_ -match "monk-stay\.exe"
 }
 if ($monkRules) {
-  Write-Host "    [OK] พบ Rule อนุญาต monk-stay.exe แล้ว (ใช้พอร์ต 8080 ได้เลย)" -ForegroundColor Green
+  Write-Host "    [OK] monk-stay.exe is ALREADY allowed (Port 8080 is ready)" -ForegroundColor Green
 } else {
-  Write-Host "    [!] ยังไม่พบ Rule ของ monk-stay.exe" -ForegroundColor Yellow
+  Write-Host "    [!] No Allow rule found for monk-stay.exe yet" -ForegroundColor Yellow
 }
 Write-Host ""
 
-Write-Host "[3] Port TCP ขาเข้าที่เปิดให้ทุกโปรแกรม (Program = Any):" -ForegroundColor Cyan
+Write-Host "[3] Open Inbound TCP Ports (Program = Any):" -ForegroundColor Cyan
 $openPorts = @()
 foreach ($b in $blocks) {
   if ($b -match "Enabled:\s+Yes" -and $b -match "Action:\s+Allow" -and $b -match "Protocol:\s+TCP" -and $b -match "LocalPort:\s+([0-9,\-]+)") {
@@ -48,10 +46,10 @@ foreach ($b in $blocks) {
     if (-not $prog -or $prog -eq "Any") {
       $name = if ($b -match "Rule Name:\s*(.+)") { $matches[1].Trim() } else { "-" }
       $portStr = if ($b -match "LocalPort:\s*(.+)") { $matches[1].Trim() } else { "" }
-      $status = "ตรวจสอบเอง"
+      $status = "Check manually"
       if ($portStr -match "^\d+$") {
         $pNum = [int]$portStr
-        $status = if ($listening -contains $pNum) { "ไม่ว่าง (มีโปรแกรมใช้อยู่)" } else { "ว่าง (ลองใช้ได้)" }
+        $status = if ($listening -contains $pNum) { "IN USE" } else { "FREE (Can use)" }
       }
       $openPorts += [PSCustomObject]@{
         Port   = $portStr
@@ -65,10 +63,11 @@ foreach ($b in $blocks) {
 if ($openPorts.Count -gt 0) {
   $openPorts | Format-Table -AutoSize
 } else {
-  Write-Host "    (ไม่พบ Port ที่เปิดแบบ Any Program)" -ForegroundColor Yellow
+  Write-Host "    (No open TCP ports with Program = Any found)" -ForegroundColor Yellow
 }
 
 Write-Host "------------------------------------------------------------" -ForegroundColor DarkGray
-Write-Host "วิธีใช้ Port ที่ว่าง: สร้างไฟล์ .bat พิมพ์ 2 บรรทัดนี้:" -ForegroundColor Gray
-Write-Host "  set MOTEL_PORT=เลขพอร์ต" -ForegroundColor Gray
-Write-Host '  start "" monk-stay.exe' -ForegroundColor Gray
+Write-Host "How to run monk-stay.exe on a FREE port:" -ForegroundColor Gray
+Write-Host "  Create start_custom.bat next to monk-stay.exe with:" -ForegroundColor Gray
+Write-Host "    set MOTEL_PORT=<FREE_PORT>" -ForegroundColor Gray
+Write-Host '    start "" monk-stay.exe' -ForegroundColor Gray
