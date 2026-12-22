@@ -11,12 +11,14 @@ import (
 type EventBroker struct {
 	mu      sync.RWMutex
 	clients map[chan string]struct{}
+	version string
 }
 
 // NewEventBroker creates a new SSE broker.
-func NewEventBroker() *EventBroker {
+func NewEventBroker(version string) *EventBroker {
 	return &EventBroker{
 		clients: make(map[chan string]struct{}),
+		version: version,
 	}
 }
 
@@ -64,7 +66,7 @@ func (b *EventBroker) serveSSE(w http.ResponseWriter, r *http.Request) {
 	ch := b.subscribe()
 	defer b.unsubscribe(ch)
 
-	_, _ = fmt.Fprintf(w, "event: connected\ndata: ok\n\n")
+	_, _ = fmt.Fprintf(w, "event: connected\ndata: %s\n\n", b.version)
 	flusher.Flush()
 
 	ticker := time.NewTicker(25 * time.Second)

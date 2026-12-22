@@ -23,6 +23,9 @@ import (
 	"motel/internal/his"
 )
 
+// AppVersion is injected at build time via -ldflags "-X main.AppVersion=v1.0.2".
+var AppVersion = "v1.0.2"
+
 //go:embed web/*
 var embeddedWeb embed.FS
 
@@ -37,6 +40,7 @@ func main() {
 	}
 
 	cfg := config.Load()
+	cfg.AppVersion = AppVersion
 	dbKey := crypto.DeriveKey(cfg.BackupUser, cfg.BackupPass)
 
 	if *seedCount > 0 {

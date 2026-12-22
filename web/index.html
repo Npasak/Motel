@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ระบบฝากนอนพระภิกษุ | หอผู้ป่วยสงฆ์อาพาธ</title>
-  <link rel="icon" href="/static/favicon.ico">
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="icon" href="/static/favicon.ico?v={{.AppVersion}}">
+  <link rel="stylesheet" href="/static/style.css?v={{.AppVersion}}">
 </head>
 <body>
   <!-- 5-Layer True Depth Animated Photo Scene -->
@@ -53,6 +53,7 @@
       {{if .IsAdmin}}<button class="nav-tab" data-tab="settings">ตั้งค่า &amp; สำรองข้อมูล</button>{{end}}
     </nav>
     <div class="topbar-right">
+      <button type="button" id="updateAvailableBtn" class="btn btn-xs hidden" style="background:#d97706;color:#fff;border:none;" title="มีโปรแกรมเวอร์ชันใหม่พร้อมอัปเดต">⬆ มีอัปเดตใหม่</button>
       <span id="syncBadge" class="user-pill" title="ซิงค์ข้อมูลอัตโนมัติระหว่างเครื่องในวงเดียวกัน">🟢 ซิงค์สด</span>
       <span class="user-pill">เจ้าหน้าที่: <strong>{{.Username}}</strong> <span class="badge badge-active">{{.RoleLabel}}</span></span>
       <button id="btnNewStay" class="btn btn-primary">+ รับฝากนอนใหม่</button>
@@ -62,7 +63,7 @@
     </div>
   </header>
 
-  <main class="container" data-today="{{.Today}}" data-role="{{.Role}}" data-username="{{.Username}}">
+  <main class="container" data-today="{{.Today}}" data-role="{{.Role}}" data-username="{{.Username}}" data-version="{{.AppVersion}}">
     <!-- TAB 1: DASHBOARD -->
     <section id="tab-dashboard" class="tab-panel active">
       <div class="kpi-grid">
@@ -459,6 +460,24 @@
           </form>
         </div>
       </div>
+
+      <div class="card glass-card">
+        <div class="card-head row-between">
+          <div>
+            <h2>อัปเดตโปรแกรมอัตโนมัติ (Auto-Update)</h2>
+            <p class="muted">
+              เวอร์ชันปัจจุบัน: <strong id="updCurrentVer">{{.AppVersion}}</strong> (<span id="updArch">-</span>) ·
+              เวอร์ชันล่าสุดบน GitHub: <strong id="updLatestVer">กำลังตรวจสอบ...</strong>
+            </p>
+          </div>
+          <div class="toolbar">
+            <button type="button" id="btnCheckUpdate" class="btn btn-secondary btn-xs">ตรวจสอบอัปเดต</button>
+            <button type="button" id="btnApplyUpdate" class="btn btn-primary btn-xs hidden">อัปเดตเป็นเวอร์ชันใหม่ทันที</button>
+            <a id="updReleaseLink" href="#" target="_blank" rel="noopener" class="btn btn-ghost btn-xs hidden">ดูรายละเอียด Release</a>
+          </div>
+        </div>
+        <div id="updStatusMsg" class="alert hidden"></div>
+      </div>
     </section>
     {{end}}
   </main>
@@ -775,6 +794,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v={{.AppVersion}}"></script>
 </body>
 </html>

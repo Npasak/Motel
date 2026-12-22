@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"motel/internal/config"
@@ -25,6 +26,7 @@ import (
 	"motel/internal/db"
 	"motel/internal/his"
 	"motel/internal/thaiaddr"
+	"motel/internal/updater"
 )
 
 const sessionCookieName = "motel_session"
@@ -42,6 +44,10 @@ type Server struct {
 	printParcelTpl  *template.Template
 	printReportTpl  *template.Template
 	reportViewTpl   *template.Template
+	updateMu        sync.Mutex
+	cachedUpdate    *updater.Status
+	cachedUpdateAt  time.Time
+	updateRunning   bool
 }
 
 // NewServer constructs an HTTP Server with parsed HTML templates.
@@ -75,7 +81,7 @@ func NewServer(store *db.Store, sessions *his.SessionStore, webFS fs.FS, cfg con
 		sessions:        sessions,
 		webFS:           webFS,
 		cfg:             cfg,
-		broker:          NewEventBroker(),
+		broker:          NewEventBroker(cfg.AppVersion),
 		loginTpl:        loginTpl,
 		indexTpl:        indexTpl,
 		printConfirmTpl: printConfirmTpl,
@@ -138,6 +144,10 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("PUT /api/users/{username}/status", s.requireRole("admin", s.handleSetUserStatus))
 	mux.HandleFunc("DELETE /api/users/{username}", s.requireRole("admin", s.handleDeleteUser))
 
+	mux.HandleFunc("GET /api/update/status", s.requireAPIAuth(s.handleUpdateStatus))
+	mux.HandleFunc("POST /api/update/check", s.requireRole("admin", s.handleUpdateCheck))
+	mux.HandleFunc("POST /api/update/apply", s.requireRole("admin", s.handleUpdateApply))
+
 	return mux
 }
 
@@ -199,13 +209,13 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = s.loginTpl.Execute(w, map[string]any{"Error": ""})
+	_ = s.loginTpl.Execute(w, map[string]any{"Error": "", "AppVersion": s.cfg.AppVersion})
 }
 
 func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
-		_ = s.loginTpl.Execute(w, map[string]any{"Error": "ข้อมูลฟอร์มไม่ถูกต้อง"})
+		_ = s.loginTpl.Execute(w, map[string]any{"Error": "ข้อมูลฟอร์มไม่ถูกต้อง", "AppVersion": s.cfg.AppVersion})
 		return
 	}
 	username := strings.TrimSpace(r.FormValue("username"))
@@ -215,8 +225,9 @@ func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 	if uErr == nil && userRec != nil && !userRec.IsActive {
 		w.WriteHeader(http.StatusUnauthorized)
 		_ = s.loginTpl.Execute(w, map[string]any{
-			"Error":    "ระบบลงชื่อเข้าใช้ของคุณไม่ตรงกัน",
-			"Username": username,
+			"Error":      "ระบบลงชื่อเข้าใช้ของคุณไม่ตรงกัน",
+			"Username":   username,
+			"AppVersion": s.cfg.AppVersion,
 		})
 		return
 	}
@@ -243,8 +254,9 @@ func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		w.WriteHeader(http.StatusUnauthorized)
 		_ = s.loginTpl.Execute(w, map[string]any{
-			"Error":    err.Error(),
-			"Username": username,
+			"Error":      err.Error(),
+			"Username":   username,
+			"AppVersion": s.cfg.AppVersion,
 		})
 		return
 	}
@@ -290,13 +302,14 @@ func (s *Server) handleIndex(w http.ResponseWriter, _ *http.Request, sess *his.U
 	role := db.NormalizeRole(sess.Role)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = s.indexTpl.Execute(w, map[string]any{
-		"Username":  sess.Username,
-		"Role":      role,
-		"RoleLabel": roleLabel(role),
-		"IsSuper":   db.RoleLevel(role) >= db.RoleLevel("super"),
-		"IsAdmin":   db.RoleLevel(role) >= db.RoleLevel("admin"),
-		"Today":     today,
-		"TodayThai": formatThaiDateBE(today),
+		"Username":   sess.Username,
+		"Role":       role,
+		"RoleLabel":  roleLabel(role),
+		"IsSuper":    db.RoleLevel(role) >= db.RoleLevel("super"),
+		"IsAdmin":    db.RoleLevel(role) >= db.RoleLevel("admin"),
+		"Today":      today,
+		"TodayThai":  formatThaiDateBE(today),
+		"AppVersion": s.cfg.AppVersion,
 	})
 }
 
@@ -1435,4 +1448,118 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request, sess *
 	}
 	s.sessions.DeleteByUsername(username)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleUpdateStatus(w http.ResponseWriter, r *http.Request, _ *his.UserSession) {
+	s.updateMu.Lock()
+	cached := s.cachedUpdate
+	fresh := cached != nil && time.Since(s.cachedUpdateAt) < 15*time.Minute
+	s.updateMu.Unlock()
+
+	if fresh {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": cached})
+		return
+	}
+
+	st := updater.CheckLatest(r.Context(), s.cfg.AppVersion)
+	s.updateMu.Lock()
+	s.cachedUpdate = &st
+	s.cachedUpdateAt = time.Now()
+	s.updateMu.Unlock()
+
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": st})
+}
+
+func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request, _ *his.UserSession) {
+	st := updater.CheckLatest(r.Context(), s.cfg.AppVersion)
+	s.updateMu.Lock()
+	s.cachedUpdate = &st
+	s.cachedUpdateAt = time.Now()
+	s.updateMu.Unlock()
+
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": st})
+}
+
+func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request, _ *his.UserSession) {
+	if !updater.CanSelfUpdate() {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"ok":    false,
+			"error": "เครื่องนี้ไม่ใช่ Windows x64 ระบบอัปเดตอัตโนมัติรองรับเฉพาะเครื่องแม่ข่าย Windows x64",
+		})
+		return
+	}
+
+	s.updateMu.Lock()
+	if s.updateRunning {
+		s.updateMu.Unlock()
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"ok":    false,
+			"error": "กำลังดำเนินการอัปเดตอยู่ กรุณารอสักครู่",
+		})
+		return
+	}
+	s.updateRunning = true
+	s.updateMu.Unlock()
+
+	resetRunning := func() {
+		s.updateMu.Lock()
+		s.updateRunning = false
+		s.updateMu.Unlock()
+	}
+
+	st := updater.CheckLatest(r.Context(), s.cfg.AppVersion)
+	if st.CheckError != "" {
+		resetRunning()
+		writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": st.CheckError})
+		return
+	}
+	if !st.UpdateAvailable || st.AssetURL == "" {
+		resetRunning()
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "ระบบเป็นเวอร์ชันล่าสุดอยู่แล้ว"})
+		return
+	}
+
+	exePath, err := os.Executable()
+	if err != nil {
+		resetRunning()
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "ไม่พบตำแหน่งไฟล์โปรแกรม"})
+		return
+	}
+
+	backupFn := func() (string, error) {
+		if err := os.MkdirAll(s.cfg.BackupDir, 0755); err != nil {
+			return "", err
+		}
+		cleanVer := strings.NewReplacer("/", "_", "\\", "_", " ", "_").Replace(s.cfg.AppVersion)
+		name := fmt.Sprintf("pre_update_%s_%s.enc", cleanVer, time.Now().Format("20060102_150405"))
+		dest := filepath.Join(s.cfg.BackupDir, name)
+		return dest, s.store.BackupEncryptedTo(dest, s.backupKey())
+	}
+
+	cmdPath, err := updater.DownloadAndStage(r.Context(), st.AssetURL, exePath, backupFn)
+	if err != nil {
+		resetRunning()
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+
+	s.broker.Publish("server_updating")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":             true,
+		"latest_version": st.LatestVersion,
+		"message":        fmt.Sprintf("กำลังติดตั้งเวอร์ชัน %s และรีสตาร์ตเซิร์ฟเวอร์...", st.LatestVersion),
+	})
+	if fl, ok := w.(http.Flusher); ok {
+		fl.Flush()
+	}
+
+	go func() {
+		time.Sleep(600 * time.Millisecond)
+		_ = s.store.Close()
+		if err := updater.LaunchSwapScript(cmdPath); err == nil {
+			os.Exit(0)
+		} else {
+			resetRunning()
+		}
+	}()
 }

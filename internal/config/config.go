@@ -7,6 +7,7 @@ import (
 
 // Config holds runtime settings for the local LAN server.
 type Config struct {
+	AppVersion string
 	Port       string
 	DBPath     string
 	HISBaseURL string
