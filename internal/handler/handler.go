@@ -1331,6 +1331,11 @@ func (s *Server) handleSaveUser(w http.ResponseWriter, r *http.Request, _ *his.U
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
+	if !body.IsActive {
+		s.sessions.DeleteByUsername(body.Username)
+	} else {
+		s.sessions.UpdateRoleForUser(body.Username, db.NormalizeRole(body.Role))
+	}
 	writeJSON(w, http.StatusCreated, map[string]any{"ok": true})
 }
 
@@ -1351,6 +1356,7 @@ func (s *Server) handleUpdateUserRole(w http.ResponseWriter, r *http.Request, se
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
+	s.sessions.UpdateRoleForUser(username, db.NormalizeRole(body.Role))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -1364,5 +1370,6 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request, sess *
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
+	s.sessions.DeleteByUsername(username)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

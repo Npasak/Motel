@@ -181,6 +181,28 @@ func (s *SessionStore) Delete(token string) {
 	s.mu.Unlock()
 }
 
+// UpdateRoleForUser updates the role on any active sessions belonging to username.
+func (s *SessionStore) UpdateRoleForUser(username, role string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, sess := range s.sessions {
+		if strings.EqualFold(sess.Username, username) {
+			sess.Role = role
+		}
+	}
+}
+
+// DeleteByUsername invalidates all active sessions belonging to username.
+func (s *SessionStore) DeleteByUsername(username string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for tok, sess := range s.sessions {
+		if strings.EqualFold(sess.Username, username) {
+			delete(s.sessions, tok)
+		}
+	}
+}
+
 // LookupPatient queries daily-pt/api/it_nurse_get_patient.php using the user's upstream session.
 func (s *SessionStore) LookupPatient(sess *UserSession, hn string) (*HISPatient, error) {
 	if sess == nil || sess.Client == nil {
