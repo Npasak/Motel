@@ -412,6 +412,18 @@ func (s *Store) migrate() error {
 		return err
 	}
 
+	// Ensure sync_tombstones table exists so permanent purges replicate across machines.
+	if _, err := s.sql.Exec(`
+		CREATE TABLE IF NOT EXISTS sync_tombstones (
+			entity TEXT NOT NULL,
+			ref_key TEXT NOT NULL,
+			deleted_at TEXT NOT NULL,
+			PRIMARY KEY (entity, ref_key)
+		)
+	`); err != nil {
+		return err
+	}
+
 	// Ensure default Admin account exists if users table is empty.
 	var userCount int
 	if err := s.sql.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&userCount); err == nil && userCount == 0 {
@@ -901,8 +913,8 @@ func (s *Store) PurgeDeletedStay(id int64, wipePatient bool) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 
-	var hn, status string
-	err := s.sql.QueryRow(`SELECT hn, status FROM stays WHERE id = ?`, id).Scan(&hn, &status)
+	var hn, checkinDate, createdAt, status string
+	err := s.sql.QueryRow(`SELECT hn, checkin_date, created_at, status FROM stays WHERE id = ?`, id).Scan(&hn, &checkinDate, &createdAt, &status)
 	if err == sql.ErrNoRows {
 		return fmt.Errorf("ไม่พบรายการ #%d", id)
 	}
@@ -919,8 +931,12 @@ func (s *Store) PurgeDeletedStay(id int64, wipePatient bool) error {
 	}
 	defer tx.Rollback()
 
+	now := nowISO()
 	if _, err := tx.Exec(`DELETE FROM stays WHERE id = ? AND status = 'DELETED'`, id); err != nil {
 		return err
+	}
+	if hn != "" && createdAt != "" {
+		_, _ = tx.Exec(`INSERT OR REPLACE INTO sync_tombstones (entity, ref_key, deleted_at) VALUES ('stay', ?, ?)`, hn+"|"+checkinDate+"|"+createdAt, now)
 	}
 	if wipePatient && hn != "" {
 		if _, err := tx.Exec(`DELETE FROM stays WHERE hn = ?`, hn); err != nil {
@@ -932,6 +948,7 @@ func (s *Store) PurgeDeletedStay(id int64, wipePatient bool) error {
 		if _, err := tx.Exec(`DELETE FROM patients WHERE hn = ?`, hn); err != nil {
 			return err
 		}
+		_, _ = tx.Exec(`INSERT OR REPLACE INTO sync_tombstones (entity, ref_key, deleted_at) VALUES ('patient_wipe', ?, ?)`, hn, now)
 	}
 	if err := tx.Commit(); err != nil {
 		return err

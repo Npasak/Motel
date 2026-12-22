@@ -2345,7 +2345,7 @@
       e.preventDefault();
       const sync_url = (document.getElementById("syncUrlInput")?.value || "").trim();
       const rawInt = document.getElementById("syncIntervalInput")?.value;
-      const interval_sec = rawInt === "" ? 86400 : (parseInt(rawInt, 10) || 0);
+      const interval_sec = rawInt === "" ? 60 : (parseInt(rawInt, 10) || 0);
       if (msgEl) {
         msgEl.className = "alert alert-info";
         msgEl.textContent = "กำลังบันทึกและทดสอบเชื่อมต่อ Cloud Sync...";

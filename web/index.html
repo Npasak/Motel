@@ -529,8 +529,8 @@
         </div>
         <form id="formCloudSync" class="filter-bar">
           <input type="url" id="syncUrlInput" placeholder="วาง Google Apps Script Web App URL (https://script.google.com/macros/s/.../exec)" style="flex:1;min-width:300px;">
-          <input type="number" id="syncIntervalInput" min="0" max="604800" value="86400" style="width:105px;" title="ความถี่ซิงค์อัตโนมัติ (วินาที) ค่าเริ่มต้น 86400 = วันละ 1 ครั้ง (ใส่ 0 เพื่อซิงค์เฉพาะตอนเพิ่ม/แก้ไขข้อมูล)">
-          <span class="muted">วินาที (86400 = วันละ 1 ครั้ง)</span>
+          <input type="number" id="syncIntervalInput" min="0" max="604800" value="60" style="width:95px;" title="ความถี่ตรวจสถานะ (วินาที) ค่าเริ่มต้น 60 = ตรวจทุก 1 นาที และดึงเฉพาะเมื่ออีกเครื่องมีการเปลี่ยนแปลง">
+          <span class="muted">วินาที (60 = ตรวจทุก 1 นาที)</span>
           <button type="submit" class="btn btn-secondary">บันทึกและเชื่อมต่อ</button>
         </form>
         <div id="cloudSyncMsg" class="alert hidden"></div>

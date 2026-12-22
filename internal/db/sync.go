@@ -108,6 +108,7 @@ func (s *Store) MergeEncryptedSnapshot(encBytes []byte, key []byte) (MergeResult
 	options, _ := readSourceOptions(srcDB)
 	docs, _ := readSourceDocuments(srcDB)
 	users, _ := readSourceUsers(srcDB)
+	tombstones := readSourceTombstones(srcDB)
 
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
@@ -250,10 +251,53 @@ func (s *Store) MergeEncryptedSnapshot(encBytes []byte, key []byte) (MergeResult
 	if err := tx.Commit(); err != nil {
 		return res, err
 	}
+	for _, tb := range tombstones {
+		_, _ = s.sql.Exec(`INSERT OR IGNORE INTO sync_tombstones (entity, ref_key, deleted_at) VALUES (?, ?, ?)`, tb.Entity, tb.RefKey, tb.DeletedAt)
+		switch tb.Entity {
+		case "stay":
+			parts := strings.SplitN(tb.RefKey, "|", 3)
+			if len(parts) == 3 {
+				if r, err := s.sql.Exec(`DELETE FROM stays WHERE hn = ? AND checkin_date = ? AND created_at = ?`, parts[0], parts[1], parts[2]); err == nil {
+					if n, _ := r.RowsAffected(); n > 0 {
+						res.StaysMerged += int(n)
+					}
+				}
+			}
+		case "patient_wipe":
+			if tb.RefKey != "" {
+				_, _ = s.sql.Exec(`DELETE FROM stays WHERE hn = ?`, tb.RefKey)
+				_, _ = s.sql.Exec(`DELETE FROM patient_documents WHERE hn = ?`, tb.RefKey)
+				_, _ = s.sql.Exec(`DELETE FROM patients WHERE hn = ?`, tb.RefKey)
+				res.PatientsMerged++
+			}
+		}
+	}
 	if res.TotalChanges() > 0 {
 		_ = s.SyncEncrypted()
 	}
 	return res, nil
+}
+
+type syncTombstone struct {
+	Entity    string
+	RefKey    string
+	DeletedAt string
+}
+
+func readSourceTombstones(srcDB *sql.DB) []syncTombstone {
+	rows, err := srcDB.Query(`SELECT entity, ref_key, deleted_at FROM sync_tombstones`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []syncTombstone
+	for rows.Next() {
+		var tb syncTombstone
+		if err := rows.Scan(&tb.Entity, &tb.RefKey, &tb.DeletedAt); err == nil {
+			out = append(out, tb)
+		}
+	}
+	return out
 }
 
 func boolToInt(b bool) int {

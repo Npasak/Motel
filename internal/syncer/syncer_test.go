@@ -113,4 +113,37 @@ func TestEncryptedCloudSyncBetweenTwoStores(t *testing.T) {
 	if err != nil || len(staysB) != 1 || staysB[0].FullName != "ซิงค์ ทดสอบ" {
 		t.Fatalf("expected SYNC01 on storeB, got %+v err=%v", staysB, err)
 	}
+
+	// Machine A soft-deletes SYNC01 -> Machine B should see it removed from ACTIVE.
+	staysA, _ := storeA.ListStays(db.StayFilter{Status: "ACTIVE", Query: "SYNC01"})
+	if err := storeA.DeleteStay(staysA[0].ID, "staffA"); err != nil {
+		t.Fatalf("DeleteStay A: %v", err)
+	}
+	syncA.MarkDirty()
+	if _, err := syncA.SyncNow(context.Background()); err != nil {
+		t.Fatalf("syncA after delete: %v", err)
+	}
+	if _, err := syncB.SyncNow(context.Background()); err != nil {
+		t.Fatalf("syncB after delete: %v", err)
+	}
+	staysBAfterDel, _ := storeB.ListStays(db.StayFilter{Status: "ACTIVE", Query: "SYNC01"})
+	if len(staysBAfterDel) != 0 {
+		t.Fatalf("expected SYNC01 deleted on storeB, got %+v", staysBAfterDel)
+	}
+
+	// Machine A purges SYNC01 -> Machine B should also remove it permanently.
+	if err := storeA.PurgeDeletedStay(staysA[0].ID, true); err != nil {
+		t.Fatalf("PurgeDeletedStay A: %v", err)
+	}
+	syncA.MarkDirty()
+	if _, err := syncA.SyncNow(context.Background()); err != nil {
+		t.Fatalf("syncA after purge: %v", err)
+	}
+	if _, err := syncB.SyncNow(context.Background()); err != nil {
+		t.Fatalf("syncB after purge: %v", err)
+	}
+	staysBAfterPurge, _ := storeB.ListStays(db.StayFilter{Status: "DELETED", Query: "SYNC01"})
+	if len(staysBAfterPurge) != 0 {
+		t.Fatalf("expected SYNC01 purged from storeB, got %+v", staysBAfterPurge)
+	}
 }

@@ -237,22 +237,44 @@ func readSourceStays(src *sql.DB) ([]Stay, error) {
 	rows, err := src.Query(`
 		SELECT hn, checkin_date, planned_checkout_date, actual_checkout_date,
 		       patient_type, stay_reason, stay_detail, bed_no, status,
+		       COALESCE(version, 1), COALESCE(deleted_at, ''), COALESCE(deleted_by, ''),
 		       created_by, updated_by, created_at, updated_at
 		FROM stays
 	`)
+	hasExtraCols := true
 	if err != nil {
-		return nil, err
+		hasExtraCols = false
+		rows, err = src.Query(`
+			SELECT hn, checkin_date, planned_checkout_date, actual_checkout_date,
+			       patient_type, stay_reason, stay_detail, bed_no, status,
+			       created_by, updated_by, created_at, updated_at
+			FROM stays
+		`)
+		if err != nil {
+			return nil, err
+		}
 	}
 	defer rows.Close()
 
 	var out []Stay
 	for rows.Next() {
 		var st Stay
-		if err := rows.Scan(
-			&st.HN, &st.CheckinDate, &st.PlannedCheckoutDate, &st.ActualCheckoutDate,
-			&st.PatientType, &st.StayReason, &st.StayDetail, &st.BedNo, &st.Status,
-			&st.CreatedBy, &st.UpdatedBy, &st.CreatedAt, &st.UpdatedAt,
-		); err != nil {
+		if hasExtraCols {
+			err = rows.Scan(
+				&st.HN, &st.CheckinDate, &st.PlannedCheckoutDate, &st.ActualCheckoutDate,
+				&st.PatientType, &st.StayReason, &st.StayDetail, &st.BedNo, &st.Status,
+				&st.Version, &st.DeletedAt, &st.DeletedBy,
+				&st.CreatedBy, &st.UpdatedBy, &st.CreatedAt, &st.UpdatedAt,
+			)
+		} else {
+			st.Version = 1
+			err = rows.Scan(
+				&st.HN, &st.CheckinDate, &st.PlannedCheckoutDate, &st.ActualCheckoutDate,
+				&st.PatientType, &st.StayReason, &st.StayDetail, &st.BedNo, &st.Status,
+				&st.CreatedBy, &st.UpdatedBy, &st.CreatedAt, &st.UpdatedAt,
+			)
+		}
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, st)

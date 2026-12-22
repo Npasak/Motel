@@ -160,15 +160,15 @@ func (s *Syncer) MarkDirty() {
 	}
 }
 
-// IntervalSec returns the configured sync interval in seconds (default 86400 = once per day; 0 = manual/push-only).
+// IntervalSec returns the configured sync interval in seconds (default 60s lightweight status check; 0 = manual/push-only).
 func (s *Syncer) IntervalSec() int {
 	raw := strings.TrimSpace(s.store.GetSetting(SettingSyncInterval))
 	if raw == "" {
-		return 86400
+		return 60
 	}
 	v, err := strconv.Atoi(raw)
 	if err != nil || v < 0 {
-		return 86400
+		return 60
 	}
 	if v > 0 && v < 10 {
 		return 10
