@@ -11,17 +11,20 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"motel/internal/crypto"
 	"motel/internal/db"
 )
 
 const (
 	SettingSyncURL         = "sync_url"
+	SettingSyncPassphrase  = "sync_passphrase"
 	SettingSyncInterval    = "sync_interval_sec"
 	SettingSyncLastRev     = "sync_last_rev"
 	SettingSyncDeviceID    = "sync_device_id"
@@ -31,15 +34,17 @@ const (
 
 // Status describes the current Cloud Sync & LAN Auto-Check state.
 type Status struct {
-	Enabled     bool     `json:"enabled"`
-	SyncURL     string   `json:"sync_url"`
-	IntervalSec int      `json:"interval_sec"`
-	DeviceID    string   `json:"device_id"`
-	LastRev     int64    `json:"last_rev"`
-	LastSyncAt  string   `json:"last_sync_at"`
-	LastResult  string   `json:"last_result"`
-	LastError   string   `json:"last_error"`
-	LANURLs     []string `json:"lan_urls"`
+	Enabled        bool     `json:"enabled"`
+	HasPassphrase  bool     `json:"has_passphrase"`
+	ApprovalStatus string   `json:"approval_status"`
+	SyncURL        string   `json:"sync_url"`
+	IntervalSec    int      `json:"interval_sec"`
+	DeviceID       string   `json:"device_id"`
+	LastRev        int64    `json:"last_rev"`
+	LastSyncAt     string   `json:"last_sync_at"`
+	LastResult     string   `json:"last_result"`
+	LastError      string   `json:"last_error"`
+	LANURLs        []string `json:"lan_urls"`
 }
 
 // SyncSummary reports the outcome of a single sync cycle.
@@ -60,6 +65,8 @@ type Syncer struct {
 	syncMu            sync.Mutex
 	stateMu           sync.RWMutex
 	deviceID          string
+	hostName          string
+	approvalStatus    string
 	lastSyncAt        string
 	lastResult        string
 	lastError         string
@@ -88,6 +95,7 @@ func New(store *db.Store, key []byte, port, defaultSyncURL string, onRemoteMerge
 		}
 		_ = store.SetSetting(SettingSyncInitialized, "1")
 	}
+	host, _ := os.Hostname()
 	return &Syncer{
 		store:          store,
 		key:            key,
@@ -95,6 +103,7 @@ func New(store *db.Store, key []byte, port, defaultSyncURL string, onRemoteMerge
 		onRemoteMerged: onRemoteMerged,
 		httpClient:     &http.Client{Timeout: 25 * time.Second},
 		deviceID:       devID,
+		hostName:       host,
 		lastActiveAt:   time.Now(),
 		pushCh:         make(chan struct{}, 1),
 		resumeCh:       make(chan struct{}, 1),
@@ -208,8 +217,8 @@ func (s *Syncer) IntervalSec() int {
 	return v
 }
 
-// Configure updates sync_url and interval_sec settings.
-func (s *Syncer) Configure(syncURL string, intervalSec int) error {
+// Configure updates sync_url, sync_passphrase, and interval_sec settings.
+func (s *Syncer) Configure(syncURL, syncPassphrase string, intervalSec int) error {
 	syncURL = strings.TrimSpace(syncURL)
 	if syncURL != "" && !strings.HasPrefix(syncURL, "https://") && !strings.HasPrefix(syncURL, "http://") {
 		return fmt.Errorf("URL ต้องขึ้นต้นด้วย https://")
@@ -223,6 +232,11 @@ func (s *Syncer) Configure(syncURL string, intervalSec int) error {
 	oldURL := strings.TrimSpace(s.store.GetSetting(SettingSyncURL))
 	if err := s.store.SetSetting(SettingSyncURL, syncURL); err != nil {
 		return err
+	}
+	if trimmedPass := strings.TrimSpace(syncPassphrase); trimmedPass != "" {
+		if err := s.store.SetSetting(SettingSyncPassphrase, trimmedPass); err != nil {
+			return err
+		}
 	}
 	if err := s.store.SetSetting(SettingSyncInterval, strconv.Itoa(intervalSec)); err != nil {
 		return err
@@ -241,31 +255,45 @@ func (s *Syncer) GetStatus() Status {
 	lastAt := s.lastSyncAt
 	lastRes := s.lastResult
 	lastErr := s.lastError
+	appr := s.approvalStatus
 	s.stateMu.RUnlock()
 
 	urlStr := strings.TrimSpace(s.store.GetSetting(SettingSyncURL))
+	hasPass := strings.TrimSpace(s.store.GetSetting(SettingSyncPassphrase)) != ""
 	rev, _ := strconv.ParseInt(strings.TrimSpace(s.store.GetSetting(SettingSyncLastRev)), 10, 64)
 
 	return Status{
-		Enabled:     urlStr != "",
-		SyncURL:     urlStr,
-		IntervalSec: s.IntervalSec(),
-		DeviceID:    s.deviceID,
-		LastRev:     rev,
-		LastSyncAt:  lastAt,
-		LastResult:  lastRes,
-		LastError:   lastErr,
-		LANURLs:     DetectLANURLs(s.port),
+		Enabled:        urlStr != "" && hasPass,
+		HasPassphrase:  hasPass,
+		ApprovalStatus: appr,
+		SyncURL:        urlStr,
+		IntervalSec:    s.IntervalSec(),
+		DeviceID:       s.deviceID,
+		LastRev:        rev,
+		LastSyncAt:     lastAt,
+		LastResult:     lastRes,
+		LastError:      lastErr,
+		LANURLs:        DetectLANURLs(s.port),
 	}
 }
 
 type gasStatusResp struct {
-	OK         bool   `json:"ok"`
-	Revision   int64  `json:"revision"`
-	HasPayload bool   `json:"has_payload"`
-	PayloadB64 string `json:"payload_b64"`
-	Conflict   bool   `json:"conflict"`
-	Error      string `json:"error"`
+	OK            bool   `json:"ok"`
+	Revision      int64  `json:"revision"`
+	HasPayload    bool   `json:"has_payload"`
+	PayloadB64    string `json:"payload_b64"`
+	Conflict      bool   `json:"conflict"`
+	NeedsApproval bool   `json:"needs_approval"`
+	DeviceStatus  string `json:"device_status"`
+	Error         string `json:"error"`
+}
+
+func (s *Syncer) syncCreds() ([]byte, string, error) {
+	pass := strings.TrimSpace(s.store.GetSetting(SettingSyncPassphrase))
+	if pass == "" {
+		return nil, "", fmt.Errorf("กรุณากรอก Sync Passphrase เพื่อเปิดใช้งานซิงค์ (ป้องกันการเข้าถึงโดยไม่ได้รับอนุญาต)")
+	}
+	return crypto.DeriveSyncKey(pass), crypto.DeriveAuthHash(pass), nil
 }
 
 // SyncNow executes a Pull + Merge + Push cycle against the configured Google Apps Script URL.
@@ -277,6 +305,10 @@ func (s *Syncer) SyncNow(ctx context.Context) (SyncSummary, error) {
 	syncURL := strings.TrimSpace(s.store.GetSetting(SettingSyncURL))
 	if syncURL == "" {
 		return sum, fmt.Errorf("ยังไม่ได้ตั้งค่า URL สำหรับ Cloud Sync")
+	}
+	syncKey, authHash, err := s.syncCreds()
+	if err != nil {
+		return sum, err
 	}
 
 	s.stateMu.Lock()
@@ -294,16 +326,19 @@ func (s *Syncer) SyncNow(ctx context.Context) (SyncSummary, error) {
 	localRev, _ := strconv.ParseInt(strings.TrimSpace(s.store.GetSetting(SettingSyncLastRev)), 10, 64)
 	dirty := strings.TrimSpace(s.store.GetSetting(SettingSyncDirty)) == "1"
 
-	// 1. Check remote revision first (lightweight).
-	st, err := s.fetchStatus(ctx, syncURL)
+	// 1. Check remote revision & device approval first (lightweight).
+	st, err := s.fetchStatus(ctx, syncURL, authHash)
 	if err != nil {
 		return recordErr(err)
 	}
+	s.stateMu.Lock()
+	s.approvalStatus = "approved"
+	s.stateMu.Unlock()
 	sum.Revision = st.Revision
 
 	// 2. Pull & merge if remote has newer revision.
 	if st.HasPayload && st.Revision > localRev {
-		merged, newRev, err := s.pullAndMerge(ctx, syncURL)
+		merged, newRev, err := s.pullAndMerge(ctx, syncURL, syncKey, authHash)
 		if err != nil {
 			return recordErr(err)
 		}
@@ -317,7 +352,7 @@ func (s *Syncer) SyncNow(ctx context.Context) (SyncSummary, error) {
 
 	// 3. Push if local is dirty or remote has no payload yet.
 	if dirty || !st.HasPayload {
-		newRev, pushedMerged, err := s.pushWithConflictRetry(ctx, syncURL, localRev)
+		newRev, pushedMerged, err := s.pushWithConflictRetry(ctx, syncURL, syncKey, authHash, localRev)
 		if err != nil {
 			return recordErr(err)
 		}
@@ -352,13 +387,22 @@ func (s *Syncer) SyncNow(ctx context.Context) (SyncSummary, error) {
 	return sum, nil
 }
 
-func (s *Syncer) fetchStatus(ctx context.Context, syncURL string) (gasStatusResp, error) {
-	var out gasStatusResp
+func (s *Syncer) buildQuery(syncURL, action, authHash string) string {
 	sep := "?"
 	if strings.Contains(syncURL, "?") {
 		sep = "&"
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, syncURL+sep+"action=status", nil)
+	q := url.Values{}
+	q.Set("action", action)
+	q.Set("auth_hash", authHash)
+	q.Set("device_id", s.deviceID)
+	q.Set("hostname", s.hostName)
+	return syncURL + sep + q.Encode()
+}
+
+func (s *Syncer) fetchStatus(ctx context.Context, syncURL, authHash string) (gasStatusResp, error) {
+	var out gasStatusResp
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.buildQuery(syncURL, "status", authHash), nil)
 	if err != nil {
 		return out, err
 	}
@@ -374,18 +418,19 @@ func (s *Syncer) fetchStatus(ctx context.Context, syncURL string) (gasStatusResp
 		return out, fmt.Errorf("อ่านสถานะ Cloud Sync ไม่สำเร็จ: %w", err)
 	}
 	if !out.OK {
-		return out, fmt.Errorf("Cloud Sync ผิดพลาด: %s", out.Error)
+		if out.NeedsApproval {
+			s.stateMu.Lock()
+			s.approvalStatus = out.DeviceStatus
+			s.stateMu.Unlock()
+		}
+		return out, fmt.Errorf("%s", out.Error)
 	}
 	return out, nil
 }
 
-func (s *Syncer) pullAndMerge(ctx context.Context, syncURL string) (db.MergeResult, int64, error) {
+func (s *Syncer) pullAndMerge(ctx context.Context, syncURL string, syncKey []byte, authHash string) (db.MergeResult, int64, error) {
 	var merged db.MergeResult
-	sep := "?"
-	if strings.Contains(syncURL, "?") {
-		sep = "&"
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, syncURL+sep+"action=pull", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.buildQuery(syncURL, "pull", authHash), nil)
 	if err != nil {
 		return merged, 0, err
 	}
@@ -400,14 +445,14 @@ func (s *Syncer) pullAndMerge(ctx context.Context, syncURL string) (db.MergeResu
 		return merged, 0, fmt.Errorf("อ่านข้อมูลซิงค์ไม่สำเร็จ: %w", err)
 	}
 	if !out.OK {
-		return merged, 0, fmt.Errorf("ดึงข้อมูลผิดพลาด: %s", out.Error)
+		return merged, 0, fmt.Errorf("%s", out.Error)
 	}
 	if out.PayloadB64 != "" {
 		encBytes, err := base64.StdEncoding.DecodeString(out.PayloadB64)
 		if err != nil {
 			return merged, 0, fmt.Errorf("ถอดรหัส base64 ไม่สำเร็จ: %w", err)
 		}
-		merged, err = s.store.MergeEncryptedSnapshot(encBytes, s.key)
+		merged, err = s.store.MergeEncryptedSnapshot(encBytes, syncKey)
 		if err != nil {
 			return merged, 0, err
 		}
@@ -416,15 +461,16 @@ func (s *Syncer) pullAndMerge(ctx context.Context, syncURL string) (db.MergeResu
 	return merged, out.Revision, nil
 }
 
-func (s *Syncer) pushWithConflictRetry(ctx context.Context, syncURL string, expectedRev int64) (int64, db.MergeResult, error) {
+func (s *Syncer) pushWithConflictRetry(ctx context.Context, syncURL string, syncKey []byte, authHash string, expectedRev int64) (int64, db.MergeResult, error) {
 	var extraMerged db.MergeResult
 	for attempt := 0; attempt < 2; attempt++ {
-		encBytes, err := s.store.ExportEncryptedSnapshot(s.key)
+		encBytes, err := s.store.ExportEncryptedSnapshot(syncKey)
 		if err != nil {
 			return expectedRev, extraMerged, err
 		}
 		bodyMap := map[string]any{
 			"action":       "push",
+			"auth_hash":    authHash,
 			"expected_rev": expectedRev,
 			"device_id":    s.deviceID,
 			"payload_b64":  base64.StdEncoding.EncodeToString(encBytes),
@@ -451,8 +497,13 @@ func (s *Syncer) pushWithConflictRetry(ctx context.Context, syncURL string, expe
 			_ = s.store.SetSetting(SettingSyncDirty, "0")
 			return out.Revision, extraMerged, nil
 		}
+		if out.NeedsApproval {
+			s.stateMu.Lock()
+			s.approvalStatus = out.DeviceStatus
+			s.stateMu.Unlock()
+		}
 		if out.Conflict && attempt == 0 {
-			m, newRev, err := s.pullAndMerge(ctx, syncURL)
+			m, newRev, err := s.pullAndMerge(ctx, syncURL, syncKey, authHash)
 			if err != nil {
 				return expectedRev, extraMerged, err
 			}

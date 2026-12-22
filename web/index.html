@@ -528,9 +528,10 @@
           <div id="lanAutoCheckList" class="muted">กำลังตรวจสอบ...</div>
         </div>
         <form id="formCloudSync" class="filter-bar">
-          <input type="url" id="syncUrlInput" placeholder="วาง Google Apps Script Web App URL (https://script.google.com/macros/s/.../exec)" style="flex:1;min-width:300px;">
+          <input type="url" id="syncUrlInput" placeholder="วาง Google Apps Script Web App URL (https://script.google.com/macros/s/.../exec)" style="flex:1;min-width:260px;">
+          <input type="password" id="syncPassInput" placeholder="Sync Passphrase (รหัสลับซิงค์)" autocomplete="new-password" style="min-width:210px;">
           <input type="number" id="syncIntervalInput" min="0" max="604800" value="30" style="width:95px;" title="Smart Sync: เช็กสถานะตามรอบนี้เฉพาะตอนเปิดใช้งาน monk-stay (พักจอหรือสลับไปใช้โปรแกรมอื่นจะหยุดเช็กอัตโนมัติ)">
-          <span class="muted">วินาที (Smart Sync: เช็กเฉพาะตอนใช้งานจริง)</span>
+          <span class="muted">วินาที (Smart Sync)</span>
           <button type="submit" class="btn btn-secondary">บันทึกและเชื่อมต่อ</button>
         </form>
         <div id="cloudSyncMsg" class="alert hidden"></div>

@@ -1664,14 +1664,15 @@ func (s *Server) handleSyncStatus(w http.ResponseWriter, _ *http.Request, _ *his
 
 func (s *Server) handleSyncConfig(w http.ResponseWriter, r *http.Request, _ *his.UserSession) {
 	var body struct {
-		SyncURL     string `json:"sync_url"`
-		IntervalSec int    `json:"interval_sec"`
+		SyncURL        string `json:"sync_url"`
+		SyncPassphrase string `json:"sync_passphrase"`
+		IntervalSec    int    `json:"interval_sec"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "รูปแบบ JSON ไม่ถูกต้อง"})
 		return
 	}
-	if err := s.syncer.Configure(body.SyncURL, body.IntervalSec); err != nil {
+	if err := s.syncer.Configure(body.SyncURL, body.SyncPassphrase, body.IntervalSec); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}

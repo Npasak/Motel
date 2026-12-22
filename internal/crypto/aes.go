@@ -6,6 +6,7 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os"
@@ -13,10 +14,22 @@ import (
 
 var magicHeader = []byte("MONKENC1")
 
-// DeriveKey derives a 32-byte AES-256 key from the backup credentials.
+// DeriveKey derives a 32-byte AES-256 key from the local backup credentials.
 func DeriveKey(user, pass string) []byte {
 	sum := sha256.Sum256([]byte("monk-stay-v1:" + user + ":" + pass))
 	return sum[:]
+}
+
+// DeriveSyncKey derives a 32-byte AES-256 key from the user's Sync Passphrase.
+func DeriveSyncKey(passphrase string) []byte {
+	sum := sha256.Sum256([]byte("motel-cloud-sync-v2:" + passphrase))
+	return sum[:]
+}
+
+// DeriveAuthHash derives a hex verifier sent to the relay without exposing the passphrase or AES key.
+func DeriveAuthHash(passphrase string) string {
+	sum := sha256.Sum256([]byte("motel-gas-auth-v2:" + passphrase))
+	return hex.EncodeToString(sum[:])
 }
 
 // IsEncrypted reports whether data starts with the MONKENC1 header.

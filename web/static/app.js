@@ -2288,6 +2288,7 @@
     const devEl = document.getElementById("syncDeviceId");
     const revEl = document.getElementById("syncLastRev");
     const urlInput = document.getElementById("syncUrlInput");
+    const passInput = document.getElementById("syncPassInput");
     const intInput = document.getElementById("syncIntervalInput");
     const lanEl = document.getElementById("lanAutoCheckList");
     const msgEl = document.getElementById("cloudSyncMsg");
@@ -2295,6 +2296,7 @@
     if (devEl) devEl.textContent = st.device_id || "-";
     if (revEl) revEl.textContent = String(st.last_rev || 0);
     if (urlInput && !urlInput.value && st.sync_url) urlInput.value = st.sync_url;
+    if (passInput && st.has_passphrase) passInput.placeholder = "ตั้งค่า Sync Passphrase แล้ว (เว้นว่างถ้าไม่เปลี่ยน)";
     if (intInput && st.interval_sec !== undefined) intInput.value = String(st.interval_sec);
 
     if (lanEl) {
@@ -2345,6 +2347,7 @@
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const sync_url = (document.getElementById("syncUrlInput")?.value || "").trim();
+      const sync_passphrase = (document.getElementById("syncPassInput")?.value || "").trim();
       const rawInt = document.getElementById("syncIntervalInput")?.value;
       const interval_sec = rawInt === "" ? 30 : (parseInt(rawInt, 10) || 0);
       if (msgEl) {
@@ -2355,7 +2358,7 @@
         const res = await fetch("/api/sync/config", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sync_url, interval_sec }),
+          body: JSON.stringify({ sync_url, sync_passphrase, interval_sec }),
         });
         const data = await res.json();
         if (!res.ok || !data.ok) throw new Error(data.error || "บันทึกไม่สำเร็จ");
