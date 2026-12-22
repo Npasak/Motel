@@ -1,0 +1,116 @@
+package syncer
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"sync"
+	"testing"
+
+	"motel/internal/crypto"
+	"motel/internal/db"
+)
+
+func TestEncryptedCloudSyncBetweenTwoStores(t *testing.T) {
+	// Mock Google Apps Script relay storing only opaque base64 ciphertext.
+	var mu sync.Mutex
+	var rev int64
+	var payloadB64 string
+	var deviceID string
+
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet {
+			action := r.URL.Query().Get("action")
+			if action == "pull" {
+				_ = json.NewEncoder(w).Encode(gasStatusResp{
+					OK:         true,
+					Revision:   rev,
+					HasPayload: payloadB64 != "",
+					PayloadB64: payloadB64,
+				})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(gasStatusResp{
+				OK:         true,
+				Revision:   rev,
+				HasPayload: payloadB64 != "",
+			})
+			return
+		}
+		var body struct {
+			Action      string `json:"action"`
+			ExpectedRev int64  `json:"expected_rev"`
+			DeviceID    string `json:"device_id"`
+			PayloadB64  string `json:"payload_b64"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			_ = json.NewEncoder(w).Encode(gasStatusResp{OK: false, Error: err.Error()})
+			return
+		}
+		if body.ExpectedRev != rev {
+			_ = json.NewEncoder(w).Encode(gasStatusResp{OK: false, Conflict: true, Revision: rev})
+			return
+		}
+		rev++
+		payloadB64 = body.PayloadB64
+		deviceID = body.DeviceID
+		_ = json.NewEncoder(w).Encode(gasStatusResp{OK: true, Revision: rev})
+	}))
+	defer relay.Close()
+
+	key := crypto.DeriveKey("Therunrock", "54155415")
+
+	storeA, err := db.Open(filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatalf("open storeA: %v", err)
+	}
+	defer storeA.Close()
+
+	storeB, err := db.Open(filepath.Join(t.TempDir(), "b.db"))
+	if err != nil {
+		t.Fatalf("open storeB: %v", err)
+	}
+	defer storeB.Close()
+
+	syncA := New(storeA, key, "8080", nil)
+	syncB := New(storeB, key, "5000", nil)
+
+	if err := syncA.Configure(relay.URL, 20); err != nil {
+		t.Fatalf("configure A: %v", err)
+	}
+	if err := syncB.Configure(relay.URL, 20); err != nil {
+		t.Fatalf("configure B: %v", err)
+	}
+
+	// Machine A creates a stay.
+	if _, err := storeA.CreateStay(
+		db.Patient{HN: "SYNC01", TitlePrefix: "พระ", FullName: "ซิงค์ ทดสอบ", Phone: "0899999999"},
+		db.Stay{CheckinDate: "2026-12-22", PatientType: "พระภิกษุ (OPD รอนัด)", StayReason: "รอตรวจตามนัด", CreatedBy: "staffA"},
+	); err != nil {
+		t.Fatalf("CreateStay A: %v", err)
+	}
+	syncA.MarkDirty()
+
+	sumA, err := syncA.SyncNow(context.Background())
+	if err != nil || !sumA.Pushed || sumA.Revision != 1 {
+		t.Fatalf("syncA.SyncNow failed: sum=%+v err=%v", sumA, err)
+	}
+	if deviceID == "" {
+		t.Fatal("expected deviceID to be recorded on relay")
+	}
+
+	// Machine B syncs and should receive SYNC01.
+	sumB, err := syncB.SyncNow(context.Background())
+	if err != nil || sumB.Merged.StaysMerged != 1 {
+		t.Fatalf("syncB.SyncNow failed: sum=%+v err=%v", sumB, err)
+	}
+	staysB, err := storeB.ListStays(db.StayFilter{Status: "ACTIVE", Query: "SYNC01"})
+	if err != nil || len(staysB) != 1 || staysB[0].FullName != "ซิงค์ ทดสอบ" {
+		t.Fatalf("expected SYNC01 on storeB, got %+v err=%v", staysB, err)
+	}
+}

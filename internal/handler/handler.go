@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/csv"
@@ -25,6 +26,7 @@ import (
 	"motel/internal/crypto"
 	"motel/internal/db"
 	"motel/internal/his"
+	"motel/internal/syncer"
 	"motel/internal/thaiaddr"
 	"motel/internal/updater"
 )
@@ -48,6 +50,7 @@ type Server struct {
 	cachedUpdate    *updater.Status
 	cachedUpdateAt  time.Time
 	updateRunning   bool
+	syncer          *syncer.Syncer
 }
 
 // NewServer constructs an HTTP Server with parsed HTML templates.
@@ -76,7 +79,7 @@ func NewServer(store *db.Store, sessions *his.SessionStore, webFS fs.FS, cfg con
 	if err != nil {
 		return nil, fmt.Errorf("parse report_view.html: %w", err)
 	}
-	return &Server{
+	srv := &Server{
 		store:           store,
 		sessions:        sessions,
 		webFS:           webFS,
@@ -88,7 +91,14 @@ func NewServer(store *db.Store, sessions *his.SessionStore, webFS fs.FS, cfg con
 		printParcelTpl:  printParcelTpl,
 		printReportTpl:  printReportTpl,
 		reportViewTpl:   reportViewTpl,
-	}, nil
+	}
+	srv.syncer = syncer.New(store, crypto.DeriveKey(cfg.BackupUser, cfg.BackupPass), cfg.Port, func() {
+		srv.broker.Publish("stays_updated")
+		srv.broker.Publish("options_updated")
+		srv.broker.Publish("vault_updated")
+	})
+	srv.syncer.Start(context.Background())
+	return srv, nil
 }
 
 // Routes registers all page, static, print, and API handlers on a ServeMux.
@@ -153,6 +163,11 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("DELETE /api/admin/deleted-stays/{id}/purge", s.requireRole("admin", s.handlePurgeDeletedStay))
 	mux.HandleFunc("POST /api/admin/force-resync", s.requireRole("admin", s.handleForceResync))
 	mux.HandleFunc("POST /api/admin/force-logout-all", s.requireRole("admin", s.handleForceLogoutAll))
+
+	mux.HandleFunc("GET /api/sync/status", s.requireRole("admin", s.handleSyncStatus))
+	mux.HandleFunc("POST /api/sync/config", s.requireRole("admin", s.handleSyncConfig))
+	mux.HandleFunc("POST /api/sync/now", s.requireRole("admin", s.handleSyncNow))
+	mux.HandleFunc("GET /api/sync/gas-script", s.requireRole("admin", s.handleSyncGasScript))
 
 	return mux
 }
@@ -802,7 +817,7 @@ func (s *Server) handleCreateStay(w http.ResponseWriter, r *http.Request, sess *
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	s.broker.Publish("stays_updated")
+	s.broadcastChange("stays_updated")
 	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "id": id})
 }
 
@@ -854,7 +869,7 @@ func (s *Server) handleUpdateStay(w http.ResponseWriter, r *http.Request, sess *
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	s.broker.Publish("stays_updated")
+	s.broadcastChange("stays_updated")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -872,7 +887,7 @@ func (s *Server) handleCheckoutStay(w http.ResponseWriter, r *http.Request, sess
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	s.broker.Publish("stays_updated")
+	s.broadcastChange("stays_updated")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -886,7 +901,7 @@ func (s *Server) handleCancelStay(w http.ResponseWriter, r *http.Request, sess *
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	s.broker.Publish("stays_updated")
+	s.broadcastChange("stays_updated")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -900,7 +915,7 @@ func (s *Server) handleDeleteStay(w http.ResponseWriter, r *http.Request, sess *
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	s.broker.Publish("stays_updated")
+	s.broadcastChange("stays_updated")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -927,7 +942,7 @@ func (s *Server) handleAddOption(w http.ResponseWriter, r *http.Request, _ *his.
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	s.broker.Publish("options_updated")
+	s.broadcastChange("options_updated")
 	writeJSON(w, http.StatusCreated, map[string]any{"ok": true})
 }
 
@@ -941,7 +956,7 @@ func (s *Server) handleDeleteOption(w http.ResponseWriter, r *http.Request, _ *h
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	s.broker.Publish("options_updated")
+	s.broadcastChange("options_updated")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -1165,8 +1180,8 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request, _ *
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	s.broker.Publish("stays_updated")
-	s.broker.Publish("options_updated")
+	s.broadcastChange("stays_updated")
+	s.broadcastChange("options_updated")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":          true,
 		"result":      result,
@@ -1325,7 +1340,7 @@ func (s *Server) handleVaultDocsUpload(w http.ResponseWriter, r *http.Request, s
 		uploadedIDs = append(uploadedIDs, id)
 	}
 
-	s.broker.Publish("vault_updated")
+	s.broadcastChange("vault_updated")
 	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "uploaded": len(uploadedIDs), "ids": uploadedIDs})
 }
 
@@ -1361,7 +1376,7 @@ func (s *Server) handleVaultDocsDelete(w http.ResponseWriter, r *http.Request, _
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	s.broker.Publish("vault_updated")
+	s.broadcastChange("vault_updated")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -1595,7 +1610,7 @@ func (s *Server) handleRestoreDeletedStay(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	s.broker.Publish("stays_updated")
+	s.broadcastChange("stays_updated")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -1610,7 +1625,7 @@ func (s *Server) handlePurgeDeletedStay(w http.ResponseWriter, r *http.Request, 
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	s.broker.Publish("force_resync")
+	s.broadcastChange("force_resync")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -1631,3 +1646,148 @@ func (s *Server) handleForceLogoutAll(w http.ResponseWriter, _ *http.Request, se
 		"message": fmt.Sprintf("บังคับออกจากระบบผู้ใช้งานอื่นทั้งหมดแล้ว (%d เซสชัน)", removed),
 	})
 }
+
+func (s *Server) broadcastChange(event string) {
+	s.broker.Publish(event)
+	if s.syncer != nil {
+		s.syncer.MarkDirty()
+	}
+}
+
+func (s *Server) handleSyncStatus(w http.ResponseWriter, _ *http.Request, _ *his.UserSession) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"status": s.syncer.GetStatus(),
+	})
+}
+
+func (s *Server) handleSyncConfig(w http.ResponseWriter, r *http.Request, _ *his.UserSession) {
+	var body struct {
+		SyncURL     string `json:"sync_url"`
+		IntervalSec int    `json:"interval_sec"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "รูปแบบ JSON ไม่ถูกต้อง"})
+		return
+	}
+	if err := s.syncer.Configure(body.SyncURL, body.IntervalSec); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	var sum syncer.SyncSummary
+	var syncErr string
+	if strings.TrimSpace(body.SyncURL) != "" {
+		var err error
+		sum, err = s.syncer.SyncNow(r.Context())
+		if err != nil {
+			syncErr = err.Error()
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"status":     s.syncer.GetStatus(),
+		"summary":    sum,
+		"sync_error": syncErr,
+	})
+}
+
+func (s *Server) handleSyncNow(w http.ResponseWriter, r *http.Request, _ *his.UserSession) {
+	sum, err := s.syncer.SyncNow(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{
+			"ok":     false,
+			"error":  err.Error(),
+			"status": s.syncer.GetStatus(),
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"summary": sum,
+		"status":  s.syncer.GetStatus(),
+	})
+}
+
+func (s *Server) handleSyncGasScript(w http.ResponseWriter, _ *http.Request, _ *his.UserSession) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"script": googleAppsScriptRelayTemplate,
+	})
+}
+
+const googleAppsScriptRelayTemplate = `const SYNC_FILE_NAME = "Motel_Encrypted_Sync_DoNotEdit.json";
+
+function getSyncFile_() {
+  const files = DriveApp.getFilesByName(SYNC_FILE_NAME);
+  if (files.hasNext()) return files.next();
+  return DriveApp.createFile(SYNC_FILE_NAME, JSON.stringify({
+    revision: 0, updated_at: "", device_id: "", payload_b64: ""
+  }), MimeType.PLAIN_TEXT);
+}
+
+function readState_() {
+  const file = getSyncFile_();
+  try {
+    return { file: file, state: JSON.parse(file.getBlob().getDataAsString("UTF-8")) };
+  } catch (e) {
+    return { file: file, state: { revision: 0, updated_at: "", device_id: "", payload_b64: "" } };
+  }
+}
+
+function jsonOut_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function doGet(e) {
+  const action = (e && e.parameter && e.parameter.action) ? e.parameter.action : "status";
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const { state } = readState_();
+    if (action === "pull") {
+      return jsonOut_({
+        ok: true,
+        revision: Number(state.revision || 0),
+        updated_at: state.updated_at || "",
+        device_id: state.device_id || "",
+        payload_b64: state.payload_b64 || ""
+      });
+    }
+    return jsonOut_({
+      ok: true,
+      revision: Number(state.revision || 0),
+      updated_at: state.updated_at || "",
+      device_id: state.device_id || "",
+      has_payload: Boolean(state.payload_b64)
+    });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const body = JSON.parse((e && e.postData && e.postData.contents) ? e.postData.contents : "{}");
+    if (body.action !== "push" || !body.payload_b64) {
+      return jsonOut_({ ok: false, error: "invalid push payload" });
+    }
+    const { file, state } = readState_();
+    const currentRev = Number(state.revision || 0);
+    if (body.expected_rev !== undefined && Number(body.expected_rev) !== currentRev) {
+      return jsonOut_({ ok: false, conflict: true, revision: currentRev, updated_at: state.updated_at || "" });
+    }
+    const nextRev = currentRev + 1;
+    const nextState = {
+      revision: nextRev,
+      updated_at: new Date().toISOString(),
+      device_id: String(body.device_id || ""),
+      payload_b64: String(body.payload_b64)
+    };
+    file.setContent(JSON.stringify(nextState));
+    return jsonOut_({ ok: true, revision: nextRev, updated_at: nextState.updated_at });
+  } finally {
+    lock.releaseLock();
+  }
+}`

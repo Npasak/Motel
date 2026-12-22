@@ -206,6 +206,7 @@
         refreshBackupList();
         loadUsers();
         loadDeletedStays();
+        loadCloudSyncStatus();
       }
       if (btn.dataset.tab === "patients") loadVaultPatients(true);
     });
@@ -1911,6 +1912,7 @@
     startLiveSync();
     initAutoUpdate();
     initAdminGovernance();
+    initCloudSync();
   })();
 
   function startLiveSync() {
@@ -2258,6 +2260,147 @@
           } catch (err) {
             showGovMsg(err.message, true);
           }
+        }
+      });
+    }
+  }
+
+  function renderCloudSyncStatus(st) {
+    if (!st) return;
+    const devEl = document.getElementById("syncDeviceId");
+    const revEl = document.getElementById("syncLastRev");
+    const urlInput = document.getElementById("syncUrlInput");
+    const intInput = document.getElementById("syncIntervalInput");
+    const lanEl = document.getElementById("lanAutoCheckList");
+    const msgEl = document.getElementById("cloudSyncMsg");
+
+    if (devEl) devEl.textContent = st.device_id || "-";
+    if (revEl) revEl.textContent = String(st.last_rev || 0);
+    if (urlInput && !urlInput.value && st.sync_url) urlInput.value = st.sync_url;
+    if (intInput && st.interval_sec !== undefined) intInput.value = String(st.interval_sec);
+
+    if (lanEl) {
+      const urls = st.lan_urls || [];
+      if (urls.length === 0) {
+        lanEl.textContent = "ไม่พบ IPv4 เครือข่าย LAN";
+      } else {
+        lanEl.innerHTML = urls.map((u) => `<code style="margin-right:10px;">${escapeHtml(u)}</code>`).join("");
+      }
+    }
+
+    if (msgEl && (st.last_error || st.last_result || st.enabled)) {
+      msgEl.className = "alert";
+      if (st.last_error) {
+        msgEl.classList.add("alert-error");
+        msgEl.textContent = `${st.last_sync_at ? "[" + st.last_sync_at + "] " : ""}${st.last_error}`;
+      } else if (st.last_result) {
+        msgEl.classList.add("alert-success");
+        msgEl.textContent = `${st.last_sync_at ? "[" + st.last_sync_at + "] " : ""}${st.last_result}`;
+      } else {
+        msgEl.classList.add("alert-info");
+        msgEl.textContent = `เปิดใช้งาน Cloud Sync แล้ว (ซิงค์อัตโนมัติทุก ${st.interval_sec} วินาที)`;
+      }
+    }
+  }
+
+  async function loadCloudSyncStatus() {
+    if (!document.getElementById("formCloudSync")) return;
+    try {
+      const res = await fetch("/api/sync/status", { cache: "no-store" });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        renderCloudSyncStatus(data.status);
+      }
+    } catch {}
+  }
+
+  function initCloudSync() {
+    const form = document.getElementById("formCloudSync");
+    if (!form) return;
+    const btnNow = document.getElementById("btnSyncNow");
+    const btnShowGas = document.getElementById("btnShowGasScript");
+    const btnCopyGas = document.getElementById("btnCopyGasScript");
+    const gasBox = document.getElementById("gasScriptBox");
+    const gasText = document.getElementById("gasScriptText");
+    const msgEl = document.getElementById("cloudSyncMsg");
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const sync_url = (document.getElementById("syncUrlInput")?.value || "").trim();
+      const interval_sec = parseInt(document.getElementById("syncIntervalInput")?.value || "20", 10) || 0;
+      if (msgEl) {
+        msgEl.className = "alert alert-info";
+        msgEl.textContent = "กำลังบันทึกและทดสอบเชื่อมต่อ Cloud Sync...";
+      }
+      try {
+        const res = await fetch("/api/sync/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sync_url, interval_sec }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "บันทึกไม่สำเร็จ");
+        renderCloudSyncStatus(data.status);
+        if (data.sync_error && msgEl) {
+          msgEl.className = "alert alert-error";
+          msgEl.textContent = data.sync_error;
+        } else if (msgEl && !sync_url) {
+          msgEl.className = "alert alert-info";
+          msgEl.textContent = "ปิดการใช้งาน Cloud Sync แล้ว";
+        }
+        await loadDashboard();
+      } catch (err) {
+        if (msgEl) {
+          msgEl.className = "alert alert-error";
+          msgEl.textContent = err.message;
+        }
+      }
+    });
+
+    if (btnNow) {
+      btnNow.addEventListener("click", async () => {
+        btnNow.disabled = true;
+        btnNow.textContent = "กำลังซิงค์...";
+        try {
+          const res = await fetch("/api/sync/now", { method: "POST" });
+          const data = await res.json();
+          if (data.status) renderCloudSyncStatus(data.status);
+          if (!res.ok || !data.ok) throw new Error(data.error || "ซิงค์ไม่สำเร็จ");
+          await loadDashboard();
+        } catch (err) {
+          if (msgEl) {
+            msgEl.className = "alert alert-error";
+            msgEl.textContent = err.message;
+          }
+        } finally {
+          btnNow.disabled = false;
+          btnNow.textContent = "☁ ซิงค์ทันที";
+        }
+      });
+    }
+
+    if (btnShowGas && gasBox && gasText) {
+      btnShowGas.addEventListener("click", async () => {
+        gasBox.classList.toggle("hidden");
+        if (!gasBox.classList.contains("hidden") && !gasText.value) {
+          try {
+            const res = await fetch("/api/sync/gas-script");
+            const data = await res.json();
+            if (data.ok) gasText.value = data.script || "";
+          } catch {}
+        }
+      });
+    }
+
+    if (btnCopyGas && gasText) {
+      btnCopyGas.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(gasText.value);
+          showToast("คัดลอกโค้ด Google Apps Script แล้ว");
+        } catch {
+          gasText.select();
+          document.execCommand("copy");
+          showToast("คัดลอกโค้ดแล้ว");
         }
       });
     }

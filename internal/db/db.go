@@ -401,6 +401,17 @@ func (s *Store) migrate() error {
 		  AND (full_name LIKE title_prefix || ' %' OR full_name LIKE title_prefix || '%')
 	`)
 
+	// Ensure app_settings table exists for sync & runtime preferences.
+	if _, err := s.sql.Exec(`
+		CREATE TABLE IF NOT EXISTS app_settings (
+			key TEXT PRIMARY KEY,
+			value TEXT NOT NULL DEFAULT '',
+			updated_at TEXT NOT NULL DEFAULT ''
+		)
+	`); err != nil {
+		return err
+	}
+
 	// Ensure default Admin account exists if users table is empty.
 	var userCount int
 	if err := s.sql.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&userCount); err == nil && userCount == 0 {

@@ -507,6 +507,41 @@
           </table>
         </div>
       </div>
+
+      <div class="card glass-card">
+        <div class="card-head row-between">
+          <div>
+            <h2>ซิงค์ข้อมูลอัตโนมัติข้ามเครือข่าย (Cloud Sync เข้ารหัส + Auto-Check LAN)</h2>
+            <p class="muted">
+              เชื่อมข้อมูลข้ามวง LAN/Wi-Fi ผ่าน Google Apps Script โดยเข้ารหัส AES-256-GCM ก่อนส่งทุกครั้ง ·
+              Device ID: <strong id="syncDeviceId">-</strong> ·
+              Rev: <strong id="syncLastRev">0</strong>
+            </p>
+          </div>
+          <div class="toolbar">
+            <button type="button" id="btnSyncNow" class="btn btn-primary btn-xs">☁ ซิงค์ทันที</button>
+            <button type="button" id="btnShowGasScript" class="btn btn-ghost btn-xs">ดูโค้ด Google Apps Script</button>
+          </div>
+        </div>
+        <div class="addr-box" style="margin-bottom:10px;">
+          <div class="addr-head">Auto-Check URL ในวง LAN ของเครื่องนี้</div>
+          <div id="lanAutoCheckList" class="muted">กำลังตรวจสอบ...</div>
+        </div>
+        <form id="formCloudSync" class="filter-bar">
+          <input type="url" id="syncUrlInput" placeholder="วาง Google Apps Script Web App URL (https://script.google.com/macros/s/.../exec)" style="flex:1;min-width:300px;">
+          <input type="number" id="syncIntervalInput" min="0" max="3600" value="20" style="width:95px;" title="ความถี่ซิงค์ (วินาที) ใส่ 0 เพื่อปิดซิงค์อัตโนมัติ">
+          <span class="muted">วินาที</span>
+          <button type="submit" class="btn btn-secondary">บันทึกและเชื่อมต่อ</button>
+        </form>
+        <div id="cloudSyncMsg" class="alert hidden"></div>
+        <div id="gasScriptBox" class="hidden" style="margin-top:10px;">
+          <div class="row-between" style="margin-bottom:6px;">
+            <strong class="muted">คัดลอกโค้ดนี้ไปวางใน script.google.com → Deploy → Web app (Execute as: Me, Access: Anyone)</strong>
+            <button type="button" id="btnCopyGasScript" class="btn btn-secondary btn-xs">คัดลอกโค้ด</button>
+          </div>
+          <textarea id="gasScriptText" rows="10" readonly style="width:100%;font-family:monospace;font-size:12px;"></textarea>
+        </div>
+      </div>
     </section>
     {{end}}
   </main>
